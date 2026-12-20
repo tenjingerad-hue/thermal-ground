@@ -168,9 +168,22 @@ const parseRadius = (v) => { const r = parseInt(v, 10); return Number.isFinite(r
 async function landcover(lat, lon, radius = RADIUS) {
   return cached(`land:${key3(lat, lon)}:${radius}`, 60 * 60 * 24, async () => {
     const body = "data=" + encodeURIComponent(buildOverpassQuery(lat, lon, radius));
-    const data = await getJSON("https://overpass-api.de/api/interpreter", {
-      method: "POST", body, headers: { "Content-Type": "application/x-www-form-urlencoded" }
-    }, 60000);
+    // Public Overpass servers go down or rate-limit at times, so try mirrors in order.
+    const MIRRORS = [
+      "https://overpass-api.de/api/interpreter",
+      "https://overpass.private.coffee/api/interpreter",
+      "https://overpass.kumi.systems/api/interpreter",
+      "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+    ];
+    let data, lastErr;
+    for (const url of MIRRORS) {
+      try {
+        data = await getJSON(url, { method: "POST", body, headers: { "Content-Type": "application/x-www-form-urlencoded" } }, 45000);
+        if (data && Array.isArray(data.elements)) break;
+        data = null;
+      } catch (e) { lastErr = e; console.error("overpass mirror failed:", url, e.cause?.code || e.message); }
+    }
+    if (!data) throw lastErr || new Error("All Overpass mirrors failed");
     const spacing = Math.max(10, Math.round(radius / 40));
     const lc = classifyLandCover(data.elements || [], lat, lon, radius, spacing);
     const eff = M.effectiveCover(lc.cover);
