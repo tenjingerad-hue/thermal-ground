@@ -717,6 +717,25 @@ function loadingSteps(on){
   let i = 0; steps[0].classList.add('on');
   stepTimer = setInterval(() => { if (i < steps.length - 1) { steps[i].className = 'load-step done'; i++; steps[i].classList.add('on'); } }, 1400);
 }
+// If the map-data servers refused our server, ask them from this browser instead,
+// then let our server classify the raw OpenStreetMap data with the same method.
+async function landFallback(data){
+  const body = 'data=' + encodeURIComponent(data.landQuery);
+  for (const url of data.overpassMirrors || ['https://overpass-api.de/api/interpreter']) {
+    try {
+      const r = await fetch(url, { method:'POST', body, headers:{ 'Content-Type':'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(60000) });
+      if (!r.ok) continue;
+      const osm = JSON.parse(await r.text());
+      if (!Array.isArray(osm.elements)) continue;
+      const c = await fetch(`${API_BASE}/landcover/classify`, { method:'POST', headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({ lat: data.site.lat, lon: data.site.lon, radius: RADIUS, elements: osm.elements }) });
+      if (!c.ok) continue;
+      data.land = await c.json();
+      delete data.errors.landcover;
+      return;
+    } catch (e) { /* try the next server */ }
+  }
+}
 async function fetchSite(qs, keepSite){
   const btn = $('searchBtn');
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>';
@@ -727,6 +746,7 @@ async function fetchSite(qs, keepSite){
     if (!res.ok) throw new Error(data.error || 'Could not analyze that location.');
     if (keepSite && data.site.sub === 'Picked on map') data.site = { ...keepSite, lat: data.site.lat, lon: data.site.lon };
     data.sample = false;
+    if (data.errors && data.errors.landcover && data.landQuery) await landFallback(data);
     ingest(data);
   } catch (e) {
     const offline = !e.message || /Failed to fetch|NetworkError|Unexpected token|JSON/.test(e.message);

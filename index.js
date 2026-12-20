@@ -31,7 +31,9 @@ const SITE_AREA_M2 = Math.PI * RADIUS * RADIUS;
 
 app.set("trust proxy", 1);
 app.use(cors());
-app.use(express.json({ limit: "200kb" }));
+const jsonSmall = express.json({ limit: "200kb" });
+const jsonBig = express.json({ limit: "25mb" });
+app.use((req, res, next) => (req.path === "/api/landcover/classify" ? jsonBig : jsonSmall)(req, res, next));
 
 const cache = new NodeCache({ stdTTL: 60 * 30 });
 const USER_AGENT = "ThermalGround/2.0 (educational environmental engineering tool)";
@@ -165,44 +167,64 @@ async function rainfall(lat, lon, years = 10) {
 
 const parseRadius = (v) => { const r = parseInt(v, 10); return Number.isFinite(r) ? Math.min(2000, Math.max(250, r)) : RADIUS; };
 
+// Public Overpass servers are often busy, so try several and skip any that answer with an error page.
+const OVERPASS_MIRRORS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://lz4.overpass-api.de/api/interpreter",
+  "https://z.overpass-api.de/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function overpass(query) {
+  const body = "data=" + encodeURIComponent(query);
+  let lastErr;
+  const deadline = Date.now() + 40000; // keep the whole page load reasonable; the browser has its own fallback
+  for (let pass = 0; pass < 2 && Date.now() < deadline - 3000; pass++) {
+    for (const url of OVERPASS_MIRRORS) {
+      const left = deadline - Date.now();
+      if (left < 3000) break;
+      try {
+        const r = await fetch(url, { method: "POST", body, signal: AbortSignal.timeout(left),
+          headers: { "User-Agent": USER_AGENT, Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" } });
+        const text = await r.text();
+        if (!r.ok) throw new Error(`responded ${r.status}`);
+        const data = JSON.parse(text);
+        if (!Array.isArray(data.elements)) throw new Error("no elements");
+        if (data.remark && /error/i.test(data.remark) && !data.elements.length) throw new Error(data.remark.slice(0, 120));
+        return data;
+      } catch (e) {
+        lastErr = e;
+        console.error("overpass failed:", new URL(url).host, e.cause?.code || e.message.slice(0, 120));
+      }
+    }
+    await sleep(1500);
+  }
+  throw lastErr || new Error("All Overpass servers failed");
+}
+
+function buildLand(elements, lat, lon, radius) {
+  const spacing = Math.max(10, Math.round(radius / 40));
+  const lc = classifyLandCover(elements || [], lat, lon, radius, spacing);
+  const eff = M.effectiveCover(lc.cover);
+  return {
+    source: "OpenStreetMap via Overpass API, area-weighted on a 25 m grid",
+    radiusMeters: radius,
+    areaM2: Math.round(Math.PI * radius * radius),
+    cover: Object.fromEntries(Object.entries(lc.cover).map(([k, v]) => [k, Math.round(v * 1000) / 1000])),
+    imperviousPct: M.r1(eff.imperviousPct),
+    canopyPct: M.r1(eff.canopyPct),
+    features: lc.features, cells: lc.cells, spacing: lc.spacing,
+    classes: lc.classes, samples: lc.samples
+  };
+}
+
 async function landcover(lat, lon, radius = RADIUS) {
   return cached(`land:${key3(lat, lon)}:${radius}`, 60 * 60 * 24, async () => {
-    const body = "data=" + encodeURIComponent(buildOverpassQuery(lat, lon, radius));
-    // Public Overpass servers go down or rate-limit at times, so try mirrors in order.
-    const MIRRORS = [
-      "https://overpass-api.de/api/interpreter",
-      "https://overpass.private.coffee/api/interpreter",
-      "https://overpass.kumi.systems/api/interpreter",
-      "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
-    ];
-    let data, lastErr;
-    for (const url of MIRRORS) {
-      try {
-        data = await getJSON(url, { method: "POST", body, headers: { "Content-Type": "application/x-www-form-urlencoded" } }, 45000);
-        if (data && Array.isArray(data.elements)) break;
-        data = null;
-      } catch (e) { lastErr = e; console.error("overpass mirror failed:", url, e.cause?.code || e.message); }
-    }
-    if (!data) throw lastErr || new Error("All Overpass mirrors failed");
-    const spacing = Math.max(10, Math.round(radius / 40));
-    const lc = classifyLandCover(data.elements || [], lat, lon, radius, spacing);
-    const eff = M.effectiveCover(lc.cover);
-    return {
-      source: "OpenStreetMap via Overpass API, area-weighted on a 25 m grid",
-      radiusMeters: radius,
-      areaM2: Math.round(Math.PI * radius * radius),
-      cover: Object.fromEntries(Object.entries(lc.cover).map(([k, v]) => [k, Math.round(v * 1000) / 1000])),
-      imperviousPct: M.r1(eff.imperviousPct),
-      canopyPct: M.r1(eff.canopyPct),
-      features: lc.features, cells: lc.cells, spacing: lc.spacing,
-      classes: lc.classes, samples: lc.samples
-    };
+    const data = await overpass(buildOverpassQuery(lat, lon, radius));
+    return buildLand(data.elements, lat, lon, radius);
   });
 }
 
-// ---------------------------------------------------------------------------
-// Routes
-// ---------------------------------------------------------------------------
 const wrap = (fn) => async (req, res) => {
   try { res.json(await fn(req)); }
   catch (err) {
@@ -226,6 +248,20 @@ app.get("/api/climatology", wrap((req) => { const { lat, lon } = needLatLon(req)
 app.get("/api/rainfall", wrap((req) => { const { lat, lon } = needLatLon(req); return rainfall(lat, lon); }));
 app.get("/api/landcover", wrap((req) => { const { lat, lon } = needLatLon(req); return landcover(lat, lon, parseRadius(req.query.radius)); }));
 
+// Fallback: when Overpass refuses the server, the browser fetches the OSM data itself
+// and sends the raw elements here to be classified with the same method.
+app.post("/api/landcover/classify", (req, res) => {
+  const b = req.body || {};
+  const lat = Number(b.lat), lon = Number(b.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || !Array.isArray(b.elements)) {
+    return res.status(400).json({ error: "lat, lon and elements are required." });
+  }
+  const radius = parseRadius(b.radius);
+  const land = buildLand(b.elements, lat, lon, radius);
+  cache.set(`land:${key3(lat, lon)}:${radius}`, land, 60 * 60 * 24);
+  res.json(land);
+});
+
 // Everything for one place in a single call. Each source can fail on its own;
 // the response says which ones did so the UI can show partial results honestly.
 app.get("/api/site", wrap(async (req) => {
@@ -247,6 +283,8 @@ app.get("/api/site", wrap(async (req) => {
   const climo = val(cl);
   return {
     site, climate: val(c), climatology: climo, rainfall: val(rn), land: val(ld), errors,
+    landQuery: ld.status === "rejected" ? buildOverpassQuery(site.lat, site.lon, parseRadius(req.query.radius)) : undefined,
+    overpassMirrors: ld.status === "rejected" ? OVERPASS_MIRRORS : undefined,
     climateMode: climo ? climo.climateMode : M.classifyClimate({ lat: site.lat })
   };
 }));
