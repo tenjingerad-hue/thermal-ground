@@ -1,0 +1,21 @@
+{
+  "name": "thermal-ground-api",
+  "version": "2.0.0",
+  "description": "Backend for THERMAL GROUND - urban heat and stormwater engineering tool. Global geocoding, NASA POWER temperature, rainfall and solar data, area-weighted OpenStreetMap land cover, and shared heat + SCS stormwater models.",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "test": "node --test test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "express-rate-limit": "^7.4.0",
+    "node-cache": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
