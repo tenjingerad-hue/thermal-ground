@@ -1,0 +1,1183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Thermal Ground — Urban Heat and Stormwater Screening</title>
+<meta name="description" content="Screen any neighborhood for urban heat and stormwater. NASA climate data, measured land cover, and engineering models with scenario comparison.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{
+  --bg:#f3f4f6; --panel:#ffffff; --sunk:#f6f7f9; --line:#e5e7eb; --line-2:#d1d5db;
+  --ink:#111827; --ink-2:#4b5563; --ink-3:#9ca3af;
+  --accent:#0f766e; --accent-soft:#e6f3f1;
+  --heat:#c2410c; --heat-2:#f08a4b; --heat-soft:#fdf0e8;
+  --water:#1d4ed8; --water-2:#60a5fa; --water-soft:#eaf1fe;
+  --leaf:#15803d; --leaf-soft:#e9f6ee;
+  --warn:#b45309; --warn-soft:#fef6e7;
+  --sans:'IBM Plex Sans', system-ui, sans-serif; --mono:'IBM Plex Mono', ui-monospace, monospace;
+  --ease:cubic-bezier(.22,.61,.36,1);
+  --top:56px;
+}
+*{ box-sizing:border-box; margin:0; padding:0; }
+html,body{ background:var(--bg); color:var(--ink); font-family:var(--sans); font-size:13.5px; line-height:1.5; -webkit-font-smoothing:antialiased; }
+button,input,select{ font-family:inherit; font-size:inherit; color:inherit; }
+.ico{ width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
+.mono{ font-family:var(--mono); }
+.num{ font-variant-numeric:tabular-nums; }
+
+/* top bar */
+.topbar{ position:sticky; top:0; z-index:900; height:var(--top); background:var(--panel); border-bottom:1px solid var(--line); display:flex; align-items:center; gap:16px; padding:0 16px; }
+.brand{ display:flex; align-items:center; gap:9px; text-decoration:none; color:var(--ink); white-space:nowrap; }
+.brand svg{ width:26px; height:26px; }
+.brand b{ font-size:15px; font-weight:700; letter-spacing:-0.01em; }
+.brand span{ font-size:11.5px; color:var(--ink-3); border-left:1px solid var(--line); padding-left:9px; }
+.search{ flex:1; max-width:520px; display:flex; align-items:center; gap:8px; height:36px; border:1px solid var(--line-2); border-radius:8px; padding:0 4px 0 10px; background:var(--sunk); transition:border-color .2s, box-shadow .2s, background .2s; }
+.search:focus-within{ background:var(--panel); border-color:var(--accent); box-shadow:0 0 0 3px rgba(15,118,110,0.14); }
+.search .ico{ color:var(--ink-3); }
+.search input{ flex:1; border:none; outline:none; background:transparent; min-width:0; font-size:13.5px; }
+.top-right{ margin-left:auto; display:flex; align-items:center; gap:8px; }
+.btn{ display:inline-flex; align-items:center; justify-content:center; gap:6px; height:32px; padding:0 12px; border-radius:7px; border:1px solid var(--line-2); background:var(--panel); font-weight:500; cursor:pointer; transition:background .15s, border-color .15s, transform .1s; white-space:nowrap; }
+.btn:hover{ background:var(--sunk); border-color:#c2c7cf; }
+.btn:active{ transform:translateY(1px); }
+.btn.primary{ background:var(--ink); border-color:var(--ink); color:#fff; }
+.btn.primary:hover{ background:#1f2937; }
+.btn.sm{ height:28px; padding:0 9px; font-size:12.5px; }
+.btn:disabled{ opacity:.55; cursor:not-allowed; }
+.btn .spinner{ border-color:rgba(255,255,255,.35); border-top-color:#fff; }
+.seg{ display:flex; border:1px solid var(--line-2); border-radius:7px; overflow:hidden; height:32px; }
+.seg button{ border:none; background:var(--panel); padding:0 10px; cursor:pointer; color:var(--ink-2); font-weight:500; }
+.seg button + button{ border-left:1px solid var(--line-2); }
+.seg button.active{ background:var(--ink); color:#fff; }
+.status{ display:flex; align-items:center; gap:6px; font-size:12px; color:var(--ink-2); padding:0 6px; white-space:nowrap; }
+.status-dot{ width:7px; height:7px; border-radius:50%; background:var(--leaf); box-shadow:0 0 0 3px var(--leaf-soft); }
+.status-dot.down{ background:var(--warn); box-shadow:0 0 0 3px var(--warn-soft); }
+.menu{ position:relative; }
+.menu-list{ position:absolute; right:0; top:38px; background:var(--panel); border:1px solid var(--line); border-radius:9px; box-shadow:0 12px 32px -12px rgba(17,24,39,.25); padding:5px; min-width:210px; display:none; z-index:1000; }
+.menu.open .menu-list{ display:block; animation:pop .16s var(--ease); }
+@keyframes pop{ from{ opacity:0; transform:translateY(-4px);} to{ opacity:1; transform:none;} }
+.menu-list button{ display:flex; width:100%; align-items:center; gap:9px; border:none; background:transparent; padding:8px 10px; border-radius:6px; cursor:pointer; text-align:left; }
+.menu-list button:hover{ background:var(--sunk); }
+
+/* workspace */
+.workspace{ display:grid; grid-template-columns:316px minmax(0,1fr) 456px; height:calc(100vh - var(--top)); min-height:660px; }
+.left, .right{ background:var(--panel); overflow-y:auto; }
+.left{ border-right:1px solid var(--line); }
+.right{ border-left:1px solid var(--line); display:flex; flex-direction:column; overflow:hidden; }
+.pane{ padding:16px; border-bottom:1px solid var(--line); }
+.pane-title{ font-size:11px; font-weight:600; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink-3); margin-bottom:12px; display:flex; align-items:center; justify-content:space-between; }
+.site-name{ font-size:17px; font-weight:600; letter-spacing:-0.01em; line-height:1.25; }
+.site-sub{ color:var(--ink-2); font-size:12.5px; margin-top:2px; }
+.kv{ display:grid; grid-template-columns:auto 1fr; gap:6px 12px; margin-top:12px; font-size:12.5px; }
+.kv dt{ color:var(--ink-3); }
+.kv dd{ text-align:right; font-variant-numeric:tabular-nums; }
+.field{ margin-bottom:16px; }
+.field:last-child{ margin-bottom:0; }
+.field-top{ display:flex; justify-content:space-between; align-items:baseline; margin-bottom:6px; }
+.field-top label{ font-weight:500; }
+.field-top output{ font-family:var(--mono); font-size:12px; color:var(--ink); background:var(--sunk); border:1px solid var(--line); border-radius:5px; padding:0 6px; transition:background .25s; }
+.field-top output.bump{ background:var(--accent-soft); border-color:#b8dcd6; }
+.hint{ font-size:11.5px; color:var(--ink-3); margin-top:5px; line-height:1.4; }
+select{ width:100%; height:32px; border:1px solid var(--line-2); border-radius:7px; padding:0 8px; background:var(--panel); cursor:pointer; }
+select:focus{ outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(15,118,110,0.14); }
+input[type=range]{ -webkit-appearance:none; appearance:none; width:100%; height:4px; border-radius:3px; outline:none; cursor:pointer; background:linear-gradient(90deg, var(--fill,var(--accent)) 0%, var(--fill,var(--accent)) var(--p,0%), var(--line) var(--p,0%)); }
+input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:16px; height:16px; border-radius:50%; background:#fff; border:1.5px solid var(--fill,var(--accent)); box-shadow:0 1px 3px rgba(17,24,39,.25); transition:transform .12s; }
+input[type=range]:active::-webkit-slider-thumb{ transform:scale(1.18); }
+input[type=range]::-moz-range-thumb{ width:14px; height:14px; border-radius:50%; background:#fff; border:1.5px solid var(--fill,var(--accent)); }
+.r-heat{ --fill:var(--heat); } .r-water{ --fill:var(--water); } .r-leaf{ --fill:var(--leaf); }
+.tabs{ display:flex; gap:2px; border-bottom:1px solid var(--line); padding:0 8px; background:var(--panel); flex-shrink:0; overflow-x:auto; }
+.tab{ border:none; background:transparent; padding:11px 10px 10px; font-weight:500; color:var(--ink-2); cursor:pointer; position:relative; white-space:nowrap; transition:color .15s; }
+.tab::after{ content:''; position:absolute; left:8px; right:8px; bottom:-1px; height:2px; background:var(--ink); transform:scaleX(0); transition:transform .25s var(--ease); }
+.tab:hover{ color:var(--ink); }
+.tab.active{ color:var(--ink); }
+.tab.active::after{ transform:scaleX(1); }
+.tabs.inner{ padding:0; margin:-4px 0 14px; }
+.tabs.inner .tab{ padding:8px 10px; }
+.tab-body{ display:none; }
+.tab-body.active{ display:block; animation:fade .3s var(--ease); }
+@keyframes fade{ from{ opacity:0; transform:translateY(4px);} to{ opacity:1; transform:none;} }
+.saved-row{ display:flex; gap:6px; }
+.saved-row input{ flex:1; height:30px; border:1px solid var(--line-2); border-radius:7px; padding:0 8px; min-width:0; }
+.saved-row input:focus{ outline:none; border-color:var(--accent); }
+.saved-list{ margin-top:10px; display:flex; flex-direction:column; gap:6px; }
+.saved-item{ display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 9px; border:1px solid var(--line); border-radius:7px; font-size:12.5px; background:var(--sunk); animation:fade .25s var(--ease); }
+.saved-item b{ font-weight:600; }
+.saved-item span{ color:var(--ink-3); font-size:11.5px; }
+.saved-item button{ border:none; background:transparent; color:var(--ink-3); cursor:pointer; padding:2px; border-radius:4px; display:flex; }
+.saved-item button:hover{ color:var(--heat); background:var(--heat-soft); }
+.disabled{ opacity:.45; pointer-events:none; filter:grayscale(.3); transition:opacity .3s; }
+
+/* center */
+.center{ display:flex; flex-direction:column; min-width:0; }
+.kpis{ display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); background:var(--panel); border-bottom:1px solid var(--line); }
+.kpi{ padding:11px 14px; border-right:1px solid var(--line); min-width:0; }
+.kpi:last-child{ border-right:none; }
+.kpi .l{ font-size:11.5px; color:var(--ink-3); display:flex; align-items:center; gap:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.kpi .l .ico{ width:13px; height:13px; }
+.kpi .v{ font-size:20px; font-weight:600; letter-spacing:-0.01em; margin-top:2px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.kpi .v small{ font-size:12px; color:var(--ink-2); font-weight:500; margin-left:1px; }
+.kpi .s{ font-size:11px; color:var(--ink-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.map-wrap{ position:relative; flex:1; min-height:360px; }
+#map{ position:absolute; inset:0; background:#e8eaed; }
+.map-toolbar{ position:absolute; top:12px; right:12px; z-index:500; display:flex; background:var(--panel); border:1px solid var(--line-2); border-radius:8px; overflow:hidden; box-shadow:0 2px 8px rgba(17,24,39,.12); }
+.map-toolbar button{ display:flex; align-items:center; gap:6px; border:none; background:transparent; padding:7px 10px; cursor:pointer; color:var(--ink-2); font-weight:500; font-size:12.5px; }
+.map-toolbar button + button{ border-left:1px solid var(--line); }
+.map-toolbar button.active{ color:var(--ink); background:var(--sunk); }
+.map-toolbar button.active .ico{ color:var(--accent); }
+.legend{ position:absolute; left:12px; bottom:28px; z-index:500; background:rgba(255,255,255,.96); border:1px solid var(--line-2); border-radius:8px; padding:10px 12px; box-shadow:0 2px 8px rgba(17,24,39,.12); font-size:12px; min-width:190px; display:none; }
+.legend b{ display:block; font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-3); margin-bottom:6px; }
+.legend div{ display:flex; align-items:center; justify-content:space-between; gap:14px; padding:2px 0; }
+.legend span{ display:inline-flex; align-items:center; gap:7px; }
+.sw{ display:inline-block; width:10px; height:10px; border-radius:2px; flex-shrink:0; }
+.map-hint{ position:absolute; left:50%; bottom:36px; transform:translateX(-50%); z-index:500; background:var(--ink); color:#fff; font-size:12.5px; padding:7px 12px; border-radius:20px; box-shadow:0 4px 14px rgba(17,24,39,.25); pointer-events:none; transition:opacity .4s; }
+.loading-veil{ position:absolute; inset:0; z-index:700; background:rgba(243,244,246,.72); backdrop-filter:blur(2px); display:none; align-items:center; justify-content:center; }
+.loading-veil.on{ display:flex; animation:fade .2s; }
+.loading-card{ background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px 18px; box-shadow:0 12px 32px -14px rgba(17,24,39,.3); min-width:300px; }
+.load-step{ display:flex; align-items:center; gap:9px; font-size:12.5px; color:var(--ink-3); padding:3px 0; transition:color .3s; }
+.load-step.on{ color:var(--ink); }
+.load-step.done{ color:var(--leaf); }
+.load-step i{ width:14px; height:14px; border-radius:50%; border:1.5px solid currentColor; display:inline-block; }
+.load-step.on i{ border-color:var(--line-2); border-top-color:var(--ink); animation:spin .8s linear infinite; }
+.load-step.done i{ background:var(--leaf); border-color:var(--leaf); }
+.spinner{ width:14px; height:14px; border-radius:50%; border:2px solid var(--line-2); border-top-color:var(--ink); animation:spin .8s linear infinite; display:inline-block; }
+@keyframes spin{ to{ transform:rotate(360deg); } }
+.leaflet-container{ font-family:var(--sans); }
+.leaflet-popup-content{ font-size:12.5px; margin:10px 12px; }
+.leaflet-popup-content button{ margin-top:6px; border:none; background:var(--ink); color:#fff; font-weight:500; font-size:12px; padding:6px 10px; border-radius:6px; cursor:pointer; }
+
+/* right */
+.right-body{ flex:1; overflow-y:auto; padding:16px; }
+.block{ border:1px solid var(--line); border-radius:9px; padding:14px; margin-bottom:12px; background:var(--panel); }
+.block h4{ font-size:13px; font-weight:600; margin-bottom:2px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.block .sub{ font-size:12px; color:var(--ink-3); margin-bottom:10px; }
+.headline{ display:flex; align-items:flex-end; justify-content:space-between; gap:12px; }
+.headline .big{ font-size:38px; font-weight:600; letter-spacing:-0.025em; line-height:1; font-variant-numeric:tabular-nums; }
+.headline .big small{ font-size:16px; font-weight:500; color:var(--ink-2); margin-left:2px; }
+.headline .cap{ font-size:12px; color:var(--ink-2); text-align:right; max-width:200px; }
+.verdict{ display:flex; gap:11px; padding:12px; border-radius:8px; border:1px solid var(--line); }
+.verdict .tile{ width:32px; height:32px; border-radius:8px; display:grid; place-items:center; flex-shrink:0; }
+.verdict b{ display:block; font-size:13.5px; }
+.verdict p{ font-size:12.5px; color:var(--ink-2); margin-top:2px; }
+.t-heat{ background:var(--heat-soft); color:var(--heat); } .t-water{ background:var(--water-soft); color:var(--water); } .t-leaf{ background:var(--leaf-soft); color:var(--leaf); } .t-warn{ background:var(--warn-soft); color:var(--warn); } .t-ink{ background:var(--sunk); color:var(--ink-2); }
+table{ width:100%; border-collapse:collapse; font-size:12.5px; }
+th{ text-align:left; font-weight:500; color:var(--ink-3); font-size:11.5px; padding:6px 0; border-bottom:1px solid var(--line); }
+td{ padding:7px 0; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+tr:last-child td{ border-bottom:none; }
+th:not(:first-child), td:not(:first-child){ text-align:right; padding-left:10px; }
+td .sw{ margin-right:7px; vertical-align:-1px; }
+.cmp{ display:flex; flex-direction:column; gap:7px; margin-top:12px; }
+.cmp-row{ display:grid; grid-template-columns:82px 1fr 78px; align-items:center; gap:10px; font-size:12px; color:var(--ink-2); }
+.track{ height:8px; background:var(--sunk); border-radius:4px; overflow:hidden; }
+.track i{ display:block; height:100%; border-radius:4px; transition:width .55s var(--ease); }
+.cmp-row b{ text-align:right; font-weight:500; color:var(--ink); font-variant-numeric:tabular-nums; }
+.stack{ display:flex; height:14px; border-radius:4px; overflow:hidden; background:var(--sunk); margin:6px 0 10px; }
+.stack div{ height:100%; width:0; transition:width .9s var(--ease); }
+.stack div + div{ box-shadow:inset 1px 0 0 rgba(255,255,255,.8); }
+.note{ font-size:11.5px; color:var(--ink-3); margin-top:8px; line-height:1.45; }
+.mini-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.mini{ background:var(--sunk); border-radius:7px; padding:9px 10px; }
+.mini .l{ font-size:11px; color:var(--ink-3); }
+.mini .v{ font-size:15px; font-weight:600; margin-top:1px; font-variant-numeric:tabular-nums; }
+.mini .s{ font-size:10.5px; color:var(--ink-3); }
+svg.chart{ width:100%; height:auto; display:block; }
+.chart-legend{ display:flex; gap:12px; flex-wrap:wrap; font-size:11.5px; color:var(--ink-2); margin-top:4px; }
+.chart-legend span{ display:inline-flex; align-items:center; gap:5px; }
+.callout{ display:flex; gap:9px; padding:10px 12px; border-radius:8px; background:var(--accent-soft); color:#0b4f49; font-size:12.5px; margin-top:10px; }
+.callout .ico{ margin-top:2px; }
+.empty-right{ padding:8px 2px; }
+.empty-right h3{ font-size:17px; font-weight:600; letter-spacing:-0.01em; }
+.empty-right p{ color:var(--ink-2); margin-top:6px; }
+.examples{ margin-top:14px; display:flex; flex-direction:column; gap:6px; }
+.example{ display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel); cursor:pointer; text-align:left; transition:border-color .15s, background .15s, transform .15s; }
+.example:hover{ border-color:var(--line-2); background:var(--sunk); transform:translateX(2px); }
+.example b{ font-weight:600; display:block; }
+.example span{ font-size:12px; color:var(--ink-3); }
+.feature-list{ margin-top:18px; display:flex; flex-direction:column; gap:10px; }
+.feature-list div{ display:flex; gap:10px; font-size:12.5px; color:var(--ink-2); }
+.feature-list .tile{ width:28px; height:28px; border-radius:7px; display:grid; place-items:center; flex-shrink:0; }
+.banner{ display:none; margin-bottom:12px; padding:9px 12px; border-radius:8px; font-size:12.5px; }
+.banner.warn{ background:var(--warn-soft); color:#7c3d06; border:1px solid #f4d9a8; }
+.banner.sample{ background:var(--water-soft); color:#1e3a8a; border:1px solid #c7d7fb; }
+.cmp-table td:first-child{ color:var(--ink-2); }
+.cmp-table th{ white-space:nowrap; }
+.best{ color:var(--leaf); font-weight:600; }
+
+/* report */
+.report{ max-width:1180px; margin:0 auto; padding:48px 24px 24px; }
+.report-head{ display:flex; justify-content:space-between; align-items:flex-end; gap:16px; border-bottom:1px solid var(--line-2); padding-bottom:14px; margin-bottom:20px; flex-wrap:wrap; }
+.report-head .eyebrow{ font-size:11px; font-weight:600; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink-3); }
+.report-head h2{ font-size:24px; font-weight:600; letter-spacing:-0.02em; margin-top:2px; }
+.summary{ background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:22px; }
+.sum-verdict{ font-size:20px; font-weight:600; letter-spacing:-0.01em; line-height:1.3; padding-bottom:14px; border-bottom:1px solid var(--line); }
+.sum-list{ display:grid; grid-template-columns:repeat(3,1fr); gap:18px 24px; margin-top:16px; }
+.sum-item{ display:flex; gap:10px; }
+.sum-item .tile{ width:30px; height:30px; border-radius:8px; display:grid; place-items:center; flex-shrink:0; }
+.sum-item h5{ font-size:13px; font-weight:600; }
+.sum-item p{ font-size:13px; color:var(--ink-2); margin-top:3px; }
+.sum-item p b{ color:var(--ink); font-weight:600; }
+.sum-foot{ font-size:11.5px; color:var(--ink-3); margin-top:16px; }
+.method{ display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+.method article{ background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
+.method .n{ font-family:var(--mono); font-size:11px; color:var(--ink-3); }
+.method h5{ font-size:14px; font-weight:600; margin:4px 0 6px; }
+.method p{ font-size:12.5px; color:var(--ink-2); }
+.method code{ font-family:var(--mono); font-size:11.5px; background:var(--sunk); border:1px solid var(--line); border-radius:4px; padding:0 4px; color:var(--ink); }
+.sources{ margin-top:16px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px 18px; }
+.sources ol{ padding-left:18px; color:var(--ink-2); font-size:12.5px; line-height:1.9; }
+.sources a{ color:var(--water); text-underline-offset:2px; }
+footer{ max-width:1180px; margin:0 auto; padding:24px 24px 40px; display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; font-size:12px; color:var(--ink-3); }
+.toast{ position:fixed; left:50%; bottom:24px; transform:translate(-50%,20px); background:var(--ink); color:#fff; padding:9px 14px; border-radius:8px; font-size:12.5px; box-shadow:0 10px 30px -10px rgba(17,24,39,.5); opacity:0; pointer-events:none; transition:opacity .25s, transform .25s var(--ease); z-index:2000; }
+.toast.on{ opacity:1; transform:translate(-50%,0); }
+
+@media (prefers-reduced-motion: reduce){ *{ animation:none !important; transition:none !important; } }
+@media (max-width:1200px){ .workspace{ grid-template-columns:290px minmax(0,1fr) 400px; } .kpis{ grid-template-columns:repeat(3,1fr); } .kpi:nth-child(3){ border-right:none; } .kpi:nth-child(-n+3){ border-bottom:1px solid var(--line); } }
+@media (max-width:960px){
+  .workspace{ grid-template-columns:1fr; height:auto; }
+  .left{ border-right:none; border-bottom:1px solid var(--line); }
+  .map-wrap{ height:420px; flex:none; }
+  .right{ border-left:none; overflow:visible; } .right-body{ overflow:visible; }
+  .brand span,.status{ display:none; }
+  .sum-list,.method{ grid-template-columns:1fr; }
+}
+@media print{
+  .topbar,.left,.map-wrap,.tabs,.map-toolbar,.legend,.btn,.menu{ display:none !important; }
+  .workspace{ display:block; height:auto; }
+  .right{ border:none; overflow:visible; } .right-body{ overflow:visible; }
+  .tab-body{ display:block !important; page-break-inside:avoid; }
+  body{ background:#fff; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="#" onclick="return false">
+    <svg viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="#111827"/><path d="M7 18.5c1.9-1.4 3.8-1.4 5.7 0s3.8 1.4 5.7 0 2.6-1.1 3.6-.6" stroke="#60a5fa" stroke-width="1.8" fill="none" stroke-linecap="round"/><path d="M7 14.2c1.9-1.4 3.8-1.4 5.7 0s3.8 1.4 5.7 0 2.6-1.1 3.6-.6" stroke="#f08a4b" stroke-width="1.8" fill="none" stroke-linecap="round"/><circle cx="14" cy="8.6" r="2.2" fill="#f08a4b"/></svg>
+    <b>Thermal Ground</b><span>Urban heat and stormwater screening</span>
+  </a>
+  <div class="search">
+    <i data-icon="search"></i>
+    <input id="locInput" type="text" placeholder="Search a city, neighborhood or address" autocomplete="off">
+    <button class="btn primary sm" id="searchBtn" onclick="runLookup()">Analyze</button>
+  </div>
+  <div class="top-right">
+    <div class="seg" id="unitToggle"><button data-u="imperial" class="active" onclick="setUnits('imperial')">US</button><button data-u="metric" onclick="setUnits('metric')">Metric</button></div>
+    <button class="btn" id="shareBtn" onclick="shareLink()" disabled><i data-icon="link"></i>Share</button>
+    <div class="menu" id="exportMenu">
+      <button class="btn" id="exportBtn" onclick="toggleMenu(event)" disabled><i data-icon="download"></i>Export</button>
+      <div class="menu-list">
+        <button onclick="exportCSV()"><i data-icon="file"></i>Scenario report (.csv)</button>
+        <button onclick="exportJSON()"><i data-icon="code"></i>Raw data (.json)</button>
+        <button onclick="window.print()"><i data-icon="printer"></i>Print or save as PDF</button>
+      </div>
+    </div>
+    <div class="status"><span class="status-dot" id="apiStatusDot"></span><span id="apiStatusText">Connecting</span></div>
+  </div>
+</header>
+
+<div class="workspace">
+  <!-- LEFT: site + scenario controls -->
+  <aside class="left">
+    <div class="pane">
+      <div class="pane-title">Site</div>
+      <div class="site-name" id="locName">No site selected</div>
+      <div class="site-sub" id="locSub">Search above or click the map</div>
+      <dl class="kv">
+        <dt>Coordinates</dt><dd class="mono" id="coordsLabel">—</dd>
+        <dt>Climate</dt><dd id="climVal">—</dd>
+        <dt>Data</dt><dd id="tsTag">—</dd>
+      </dl>
+      <div class="field" style="margin-top:14px;">
+        <div class="field-top"><label for="radiusSel">Analysis radius</label></div>
+        <select id="radiusSel" onchange="changeRadius()">
+          <option value="500">500 m · block scale</option>
+          <option value="1000" selected>1 km · neighborhood</option>
+          <option value="1500">1.5 km · district</option>
+          <option value="2000">2 km · town center</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="pane" id="scenarioPane">
+      <div class="pane-title">Scenario <button class="btn sm" onclick="resetScenario()"><i data-icon="reset"></i>Reset</button></div>
+      <div class="tabs inner" id="ctlTabs">
+        <button class="tab active" data-t="heat" onclick="ctlTab('heat')">Heat</button>
+        <button class="tab" data-t="water" onclick="ctlTab('water')">Water</button>
+        <button class="tab" data-t="assume" onclick="ctlTab('assume')">Assumptions</button>
+      </div>
+      <div class="tab-body active" data-c="heat">
+        <div class="field"><div class="field-top"><label for="roofSlider">Cool roofs</label><output id="vRoof">0%</output></div>
+          <input class="r-heat" type="range" id="roofSlider" min="0" max="100" value="0" oninput="onSlider(this)">
+          <div class="hint">Share of roof area given a reflective coating.</div></div>
+        <div class="field"><div class="field-top"><label for="paveSlider">Permeable pavement</label><output id="vPave">0%</output></div>
+          <input class="r-heat" type="range" id="paveSlider" min="0" max="100" value="0" oninput="onSlider(this)">
+          <div class="hint">Share of paved area replaced with lighter, permeable paving.</div></div>
+        <div class="field"><div class="field-top"><label for="treeSlider">Added tree canopy</label><output id="vTree">+0 pts</output></div>
+          <input class="r-leaf" type="range" id="treeSlider" min="0" max="40" value="0" oninput="onSlider(this)">
+          <div class="hint">Percentage points of new canopy, planted on open ground first.</div></div>
+        <div class="field"><div class="field-top"><label for="climSel">Climate class</label></div>
+          <select id="climSel" onchange="setClimate(this.value)">
+            <option value="tropical">Tropical</option><option value="arid">Arid</option><option value="humid">Humid subtropical</option><option value="temperate" selected>Temperate</option><option value="cold">Cold / continental</option>
+          </select>
+          <div class="hint" id="climHint">Set automatically from NASA climate normals.</div></div>
+      </div>
+      <div class="tab-body" data-c="water">
+        <div class="field"><div class="field-top"><label for="harvestSlider">Roofs with cisterns</label><output id="vHarvest">0%</output></div>
+          <input class="r-water" type="range" id="harvestSlider" min="0" max="100" value="0" oninput="onSlider(this)">
+          <div class="hint">Share of roof area draining to rainwater storage.</div></div>
+        <div class="field"><div class="field-top"><label for="cisternSlider">Cistern size</label><output id="vCistern">1.00 in</output></div>
+          <input class="r-water" type="range" id="cisternSlider" min="0.25" max="3" step="0.05" value="1" oninput="onSlider(this)">
+          <div class="hint">Storage as depth of roof runoff. 1 in on a 1,500 sq ft roof ≈ 935 gal.</div></div>
+        <div class="field"><div class="field-top"><label for="stormSlider">Design storm</label><output id="vStorm">—</output></div>
+          <input class="r-water" type="range" id="stormSlider" min="0.25" max="6" step="0.05" value="1.25" oninput="onSlider(this)">
+          <div class="hint">24-hour rainfall to test. Defaults to the site's 90th percentile storm.</div></div>
+        <div class="field"><div class="field-top"><label for="soilSel">Hydrologic soil group</label></div>
+          <select id="soilSel" onchange="setSoil(this.value)">
+            <option value="A">A · sand, gravel (high infiltration)</option><option value="B" selected>B · loam (moderate)</option><option value="C">C · silty loam (slow)</option><option value="D">D · clay (very slow)</option>
+          </select>
+          <div class="hint">Check USDA Web Soil Survey for US sites.</div></div>
+      </div>
+      <div class="tab-body" data-c="assume">
+        <div class="field"><div class="field-top"><label for="albSlider">Cool roof albedo</label><output id="vAlb">0.65</output></div>
+          <input type="range" id="albSlider" min="0.4" max="0.85" step="0.01" value="0.65" oninput="onAssume(this)">
+          <div class="hint">Solar reflectance of the coating. Aged white coatings are often 0.55 to 0.70.</div></div>
+        <div class="field"><div class="field-top"><label for="unmapSlider">Unmapped land impervious share</label><output id="vUnmap">38%</output></div>
+          <input type="range" id="unmapSlider" min="0.1" max="0.7" step="0.01" value="0.38" oninput="onAssume(this)">
+          <div class="hint">How much land OpenStreetMap leaves blank is roofed or paved. TR-55 uses 38% for quarter-acre lots.</div></div>
+        <div class="field"><div class="field-top"><label for="effSlider">Harvest efficiency</label><output id="vEff">0.80</output></div>
+          <input type="range" id="effSlider" min="0.5" max="0.95" step="0.01" value="0.8" oninput="onAssume(this)">
+          <div class="hint">Share of roof rain that reaches storage after first-flush and losses.</div></div>
+      </div>
+    </div>
+
+    <div class="pane">
+      <div class="pane-title">Saved scenarios</div>
+      <div class="saved-row"><input id="scenName" placeholder="Name this scenario" maxlength="40"><button class="btn sm primary" onclick="saveScenario()"><i data-icon="plus"></i>Save</button></div>
+      <div class="saved-list" id="savedList"><div class="hint">Save a few combinations, then open the Compare tab.</div></div>
+    </div>
+  </aside>
+
+  <!-- CENTER: KPIs + map -->
+  <section class="center">
+    <div class="kpis">
+      <div class="kpi"><div class="l"><i data-icon="thermo"></i>Air temp</div><div class="v" id="kAir">—</div><div class="s" id="kAirS">NASA POWER</div></div>
+      <div class="kpi"><div class="l"><i data-icon="sun"></i>Surface temp</div><div class="v" id="kSurf">—</div><div class="s">Modeled</div></div>
+      <div class="kpi"><div class="l"><i data-icon="alert"></i>Heat island</div><div class="v" id="kUhi">—</div><div class="s" id="kUhiS">Surface minus air</div></div>
+      <div class="kpi"><div class="l"><i data-icon="building"></i>Impervious</div><div class="v" id="kImp">—</div><div class="s">Roofs and pavement</div></div>
+      <div class="kpi"><div class="l"><i data-icon="tree"></i>Canopy</div><div class="v" id="kCan">—</div><div class="s">Mapped</div></div>
+      <div class="kpi"><div class="l"><i data-icon="rain"></i>Rainfall / yr</div><div class="v" id="kRain">—</div><div class="s" id="kRainS">10-year average</div></div>
+    </div>
+    <div class="map-wrap">
+      <div id="map"></div>
+      <div class="map-hint" id="mapHint">Click anywhere on the map to analyze that point</div>
+      <div class="map-toolbar">
+        <button id="lcToggle" class="active" onclick="toggleLandLayer()"><i data-icon="layers"></i>Land cover</button>
+        <button id="satToggle" onclick="toggleSatellite()"><i data-icon="globe"></i>Satellite</button>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div class="loading-veil" id="loadingVeil"><div class="loading-card">
+        <div style="font-weight:600;margin-bottom:8px;">Analyzing site</div>
+        <div class="load-step" data-s="0"><i></i>Locating the site</div>
+        <div class="load-step" data-s="1"><i></i>Reading NASA temperature and solar data</div>
+        <div class="load-step" data-s="2"><i></i>Loading 10 years of daily rainfall</div>
+        <div class="load-step" data-s="3"><i></i>Measuring land cover on the grid</div>
+      </div></div>
+    </div>
+  </section>
+
+  <!-- RIGHT: results -->
+  <aside class="right">
+    <div class="tabs" id="resTabs">
+      <button class="tab active" data-t="overview" onclick="resTab('overview')">Overview</button>
+      <button class="tab" data-t="heat" onclick="resTab('heat')">Heat</button>
+      <button class="tab" data-t="storm" onclick="resTab('storm')">Stormwater</button>
+      <button class="tab" data-t="rain" onclick="resTab('rain')">Rainwater</button>
+      <button class="tab" data-t="compare" onclick="resTab('compare')">Compare</button>
+    </div>
+    <div class="right-body" id="rightBody">
+      <div class="banner sample" id="sampleBanner">Example site with made-up numbers. It shows how the tool works and does not describe a real place.</div>
+      <div class="banner warn" id="errorBanner"></div>
+
+      <div id="emptyRight" class="empty-right">
+        <h3>Screen a neighborhood for heat and flooding</h3>
+        <p>Pick a place to measure its surfaces, pull its climate record and test cooling and stormwater measures. Results stay tied to the exact site.</p>
+        <div class="examples">
+          <button class="example" onclick="quickFill('Rutherford NJ')"><div><b>Rutherford, NJ</b><span>Dense suburb, humid summers</span></div><i data-icon="arrow"></i></button>
+          <button class="example" onclick="quickFill('Phoenix AZ')"><div><b>Phoenix, AZ</b><span>Desert city, extreme heat</span></div><i data-icon="arrow"></i></button>
+          <button class="example" onclick="quickFill('Bronx NY')"><div><b>The Bronx, NY</b><span>High pavement, combined sewers</span></div><i data-icon="arrow"></i></button>
+          <button class="example" onclick="quickFill('Lagos Nigeria')"><div><b>Lagos, Nigeria</b><span>Tropical, heavy rain</span></div><i data-icon="arrow"></i></button>
+          <button class="example" id="demoBtn" style="display:none" onclick="loadSample()"><div><b>Example site</b><span>Offline demo with made-up numbers</span></div><i data-icon="arrow"></i></button>
+        </div>
+        <div class="feature-list">
+          <div><span class="tile t-water"><i data-icon="globe"></i></span><span>NASA POWER temperature, solar and 10 years of daily rainfall for the exact point.</span></div>
+          <div><span class="tile t-leaf"><i data-icon="grid"></i></span><span>Land cover measured by area on a grid of about 5,000 cells from OpenStreetMap.</span></div>
+          <div><span class="tile t-heat"><i data-icon="file"></i></span><span>Surface energy balance and USDA TR-55 curve number runoff, with exportable results.</span></div>
+        </div>
+      </div>
+
+      <div id="resultsRight" style="display:none">
+        <!-- OVERVIEW -->
+        <div class="tab-body active" data-r="overview">
+          <div class="block">
+            <h4>Heat assessment</h4><div class="sub">Modeled ground temperature compared with air temperature</div>
+            <div class="verdict" id="uhiBadge"><span class="tile" id="uhiIconTile"></span><div><b id="uhiTier">—</b><p id="uhiText">—</p></div></div>
+            <table style="margin-top:10px"><tbody>
+              <tr><td>Satellite skin temperature (NASA)</td><td id="satTempVal">—</td></tr>
+              <tr><td>Modeled surface temperature</td><td id="modelTempVal">—</td></tr>
+              <tr><td>Relative humidity</td><td id="humVal">—</td></tr>
+              <tr><td>Grid cells measured</td><td id="cellsVal">—</td></tr>
+            </tbody></table>
+          </div>
+          <div class="block">
+            <h4>Land cover <span class="mono" style="font-weight:400;color:var(--ink-3);font-size:11.5px" id="lcArea"></span></h4><div class="sub">Share of the analysis area, measured by area</div>
+            <div class="stack" id="lcBar"></div>
+            <table><thead><tr><th>Surface</th><th>Share</th><th>Area</th></tr></thead><tbody id="lcTable"></tbody></table>
+            <div class="note" id="lcNote"></div>
+          </div>
+          <div class="block">
+            <h4>Climate normals</h4><div class="sub" id="climDesc">Long-term monthly averages</div>
+            <svg class="chart" id="climChart" viewBox="0 0 420 190"></svg>
+            <div class="chart-legend"><span><i class="sw" style="background:#c2410c"></i>Avg high</span><span><i class="sw" style="background:#f08a4b"></i>Avg temperature</span><span><i class="sw" style="background:#bfd4fb"></i>Rainfall</span></div>
+            <div class="mini-grid" style="margin-top:10px" id="climStats"></div>
+          </div>
+        </div>
+
+        <!-- HEAT -->
+        <div class="tab-body" data-r="heat">
+          <div class="block">
+            <div class="headline"><div><h4>Peak surface cooling</h4><div class="big" id="deltaT" style="color:var(--heat)">0.0</div></div><div class="cap">Area-average reduction in peak surface temperature from the current scenario</div></div>
+            <div class="cmp">
+              <div class="cmp-row"><span>Existing</span><div class="track"><i id="heatBefore" style="background:var(--heat)"></i></div><b id="heatBeforeV">—</b></div>
+              <div class="cmp-row"><span>Scenario</span><div class="track"><i id="heatAfter" style="background:var(--heat-2)"></i></div><b id="newSurf">—</b></div>
+            </div>
+          </div>
+          <div class="block">
+            <h4>Where the cooling comes from</h4><div class="sub">Contribution of each measure</div>
+            <table><thead><tr><th>Measure</th><th>Area treated</th><th>Cooling</th></tr></thead><tbody id="heatBreak"></tbody></table>
+          </div>
+          <div class="block">
+            <h4>Energy balance</h4><div class="sub">Inputs and intermediate results</div>
+            <div class="mini-grid">
+              <div class="mini"><div class="l">Albedo change</div><div class="v" id="albedoDelta">—</div></div>
+              <div class="mini"><div class="l">Absorbed flux</div><div class="v" id="fluxDelta">—</div></div>
+              <div class="mini"><div class="l">Peak irradiance</div><div class="v" id="rsUsed">—</div><div class="s" id="rsSrc"></div></div>
+              <div class="mini"><div class="l">Solar reflected</div><div class="v" id="reflected">—</div><div class="s">peak-month day</div></div>
+              <div class="mini"><div class="l">Heat transfer h</div><div class="v" id="hUsed">—</div><div class="s">W/m²·K</div></div>
+              <div class="mini"><div class="l">Climate class</div><div class="v" id="climUsed" style="font-size:13px">—</div></div>
+            </div>
+            <div class="note">ΔQ = Rs · Δα and ΔTs = ΔQ / h, applied to the measured roof and pavement area. Tree cooling adds shade and transpiration, scaled by climate.</div>
+          </div>
+        </div>
+
+        <!-- STORMWATER -->
+        <div class="tab-body" data-r="storm">
+          <div class="block">
+            <div class="headline"><div><h4>Design storm runoff reduction</h4><div class="big" id="runoffCut" style="color:var(--water)">0</div></div><div class="cap" id="runoffCaption">—</div></div>
+            <div class="cmp">
+              <div class="cmp-row"><span>Existing</span><div class="track"><i id="waterBefore" style="background:var(--water)"></i></div><b id="swBase">—</b></div>
+              <div class="cmp-row"><span>Scenario</span><div class="track"><i id="waterAfter" style="background:var(--water-2)"></i></div><b id="swNew">—</b></div>
+            </div>
+          </div>
+          <div class="block">
+            <h4>Runoff by surface</h4><div class="sub">Which surfaces send water to the drains in the design storm today</div>
+            <table><thead><tr><th>Surface</th><th>Area</th><th>CN</th><th>Share of runoff</th></tr></thead><tbody id="surfTable"></tbody></table>
+          </div>
+          <div class="block">
+            <h4>Annual and storm statistics</h4><div class="sub" id="stormSub">From 10 years of NASA daily rainfall</div>
+            <div class="mini-grid">
+              <div class="mini"><div class="l">Annual runoff cut</div><div class="v" id="swAnnual">—</div><div class="s" id="swAnnualS"></div></div>
+              <div class="mini"><div class="l">Runoff share of rain</div><div class="v" id="swShare">—</div><div class="s">existing</div></div>
+              <div class="mini"><div class="l">Runoff depth</div><div class="v" id="swDepth">—</div><div class="s" id="swDepthS"></div></div>
+              <div class="mini"><div class="l">90th pct storm</div><div class="v" id="sP90">—</div></div>
+              <div class="mini"><div class="l">95th pct storm</div><div class="v" id="sP95">—</div></div>
+              <div class="mini"><div class="l">Wettest day</div><div class="v" id="sMax">—</div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RAINWATER -->
+        <div class="tab-body" data-r="rain">
+          <div class="block">
+            <div class="headline"><div><h4>Rainwater captured per year</h4><div class="big" id="swCaptured" style="color:var(--water)">—</div></div><div class="cap" id="swCapturedS">—</div></div>
+            <div class="mini-grid" style="margin-top:12px">
+              <div class="mini"><div class="l">Full roof potential</div><div class="v" id="swPotential">—</div><div class="s" id="swPotentialS"></div></div>
+              <div class="mini"><div class="l">Roof area</div><div class="v" id="roofArea">—</div></div>
+              <div class="mini"><div class="l">Annual rainfall</div><div class="v" id="swRain">—</div></div>
+            </div>
+          </div>
+          <div class="block">
+            <h4>Monthly harvest</h4><div class="sub">Water collected each month by the current scenario, from NASA monthly rainfall</div>
+            <svg class="chart" id="harvestChart" viewBox="0 0 420 170"></svg>
+          </div>
+          <div class="block">
+            <h4>Cistern sizing</h4><div class="sub">Share of yearly roof runoff captured by storage size, simulated on every storm in the record</div>
+            <svg class="chart" id="cisternChart" viewBox="0 0 420 180"></svg>
+            <div class="callout" id="cisternTip"><i data-icon="info"></i><span>—</span></div>
+          </div>
+        </div>
+
+        <!-- COMPARE -->
+        <div class="tab-body" data-r="compare">
+          <div class="block">
+            <h4>Scenario comparison</h4><div class="sub">Current settings plus saved scenarios. Best value in each row is highlighted.</div>
+            <div style="overflow-x:auto"><table class="cmp-table" id="cmpTable"></table></div>
+            <div class="note">Saved scenarios are recalculated with the current assumptions, soil group and design storm so they compare fairly.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<section class="report" id="report">
+  <div class="report-head"><div><div class="eyebrow">Report</div><h2>Summary in plain language</h2></div><div style="font-size:12px;color:var(--ink-3)">Updates with the scenario</div></div>
+  <div class="summary"><div class="sum-verdict" id="sumVerdict">Run an analysis to see a plain-language summary of the site.</div><div class="sum-list" id="sumList"></div><div class="sum-foot" id="sumFoot"></div></div>
+
+  <div class="report-head" style="margin-top:40px"><div><div class="eyebrow">Methodology</div><h2>How the numbers are produced</h2></div></div>
+  <div class="method">
+    <article><div class="n">01 · Data</div><h5>NASA POWER and OpenStreetMap</h5><p>Latest daily skin and air temperature, long-term monthly normals for temperature, rainfall and solar radiation, and ten full years of daily rainfall come from NASA <code>POWER</code>. Places come from <code>Nominatim</code>. Sources are fetched in parallel, cached, and any failure is reported.</p></article>
+    <article><div class="n">02 · Land cover</div><h5>Area-weighted classification</h5><p>Building, road, parking, water, woodland and green-space geometry from <code>Overpass</code> is tested against a grid of about 5,000 points, with roads buffered to typical widths. Unmapped land uses an adjustable impervious share, 38% by default per TR-55.</p></article>
+    <article><div class="n">03 · Heat</div><h5>Surface energy balance</h5><p>Absorbed shortwave flux <code>Q = Rs(1 − α)</code>. Albedo changes on measured roof and pavement area reduce flux, and surface temperature responds by <code>ΔTs = ΔQ / h</code>. Rs comes from the site's sunniest month. Canopy adds shade and transpiration cooling.</p></article>
+    <article><div class="n">04 · Stormwater</div><h5>NRCS curve number method</h5><p>TR-55 curve numbers by surface and soil group, with <code>Q = (P − Ia)² / (P − Ia + S)</code>, <code>S = 1000/CN − 10</code> and <code>Ia = 0.2S</code>. Run for a design storm and for every wet day in the record to get annual totals.</p></article>
+    <article><div class="n">05 · Rainwater</div><h5>Storage simulation</h5><p>Each storm's roof runoff fills cisterns up to their storage depth; the excess overflows. Monthly harvest uses NASA monthly rainfall × roof area × harvest efficiency. Indoor demand of 82 gallons per person per day follows EPA WaterSense.</p></article>
+    <article><div class="n">06 · Limits</div><h5>Screening, not design</h5><p>NASA POWER cells are about 50 km wide. Surface temperature is modeled, not a thermal image. Map completeness varies, so the unmapped share is shown. Daily totals cannot give peak flow rates. Use for planning and comparison, not for permit design.</p></article>
+  </div>
+  <div class="sources"><div class="eyebrow" style="font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);margin-bottom:6px">Sources</div><ol>
+    <li><a href="https://power.larc.nasa.gov/" target="_blank" rel="noopener">NASA POWER</a> — temperature, precipitation and solar data</li>
+    <li><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> — map data and search</li>
+    <li><a href="https://www.nrcs.usda.gov/sites/default/files/2022-09/Urban%20Hydrology%20for%20Small%20Watersheds%20TR-55.pdf" target="_blank" rel="noopener">USDA NRCS TR-55, Urban Hydrology for Small Watersheds</a></li>
+    <li><a href="https://www.epa.gov/heatislands" target="_blank" rel="noopener">US EPA Heat Island Reduction Program</a></li>
+    <li><a href="https://www.epa.gov/watersense/statistics-and-facts" target="_blank" rel="noopener">US EPA WaterSense</a> — indoor water use per person</li>
+  </ol></div>
+</section>
+<footer><span>Thermal Ground · Built by Tenjing Gurung · Screening tool for planning and education</span><span>Data: NASA POWER · © OpenStreetMap contributors · Basemaps © CARTO, Esri</span></footer>
+<div class="toast" id="toast"></div>
+
+<script src="model.js"></script>
+<script>
+const M = window.TGModel;
+const API_BASE = window.THERMAL_GROUND_API_BASE || '/api';
+const DEFAULTS = { albedo: M.ALBEDO.coolRoof, unmapped: M.UNMAPPED_IMPERVIOUS, eff: M.HARVEST_EFFICIENCY };
+
+let DATA = null, COVER = null, EFF = null, AIR_F = null, AREA = Math.PI * 1e6;
+let CLIMATE_MODE = 'temperate', SOIL = 'B', UNITS = 'imperial', RADIUS = 1000;
+let LAST = {}, SAVED = [], PENDING = null;
+let map, marker, circle, landLayer, baseLight, baseSat, showLand = true, showSat = false;
+
+const LC_COLORS = { roof:'#d9480f', paved:'#9ca3af', water:'#2563eb', tree:'#15803d', grass:'#86c06c', builtLand:'#9ca3af', unmapped:'#e5e7eb' };
+const LC_LABELS = { roof:'Roofs', paved:'Pavement and roads', tree:'Tree canopy', grass:'Grass and open space', water:'Water and wetland', unmapped:'Unmapped lots' };
+const SURF_LABELS = { roof:'Roofs', paved:'Pavement', permeable:'Permeable pavement', tree:'Tree canopy', grass:'Grass', water:'Water', unmapped:'Unmapped lots' };
+const SURF_COLORS = { roof:LC_COLORS.roof, paved:LC_COLORS.paved, permeable:'#c4b5a0', tree:LC_COLORS.tree, grass:LC_COLORS.grass, water:LC_COLORS.water, unmapped:'#d1d5db' };
+const $ = (id) => document.getElementById(id);
+
+/* ---------- icons (Lucide, MIT) ---------- */
+const ICONS = {
+  search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  arrow:'<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  thermo:'<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  drop:'<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
+  rain:'<path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/>',
+  tree:'<path d="M8 19a4 4 0 0 1-2.24-7.32A3.5 3.5 0 0 1 9 6.03V6a3 3 0 1 1 6 0v.04a3.5 3.5 0 0 1 3.24 5.65A4 4 0 0 1 16 19Z"/><path d="M12 19v3"/>',
+  building:'<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
+  layers:'<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+  globe:'<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  grid:'<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/><path d="M15 3v18"/>',
+  file:'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 13h4"/><path d="M10 17h4"/><path d="M8 9h2"/>',
+  download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+  alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  check:'<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  link:'<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  code:'<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
+  printer:'<path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/>',
+  reset:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+  plus:'<path d="M5 12h14"/><path d="M12 5v14"/>',
+  x:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  info:'<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>'
+};
+function hydrateIcons(root){
+  (root || document).querySelectorAll('i[data-icon]').forEach(el => {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'ico'); s.setAttribute('aria-hidden', 'true');
+    s.innerHTML = ICONS[el.dataset.icon] || ''; el.replaceWith(s);
+  });
+}
+hydrateIcons();
+
+function tween(el, to, fmt, ms){
+  if (!el) return;
+  const from = parseFloat(el.dataset.v || '0'); el.dataset.v = to;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !isFinite(from)) { el.innerHTML = fmt(to); return; }
+  const t0 = performance.now(), d = ms || 500; cancelAnimationFrame(el._raf);
+  const step = (t) => { const k = Math.min(1, (t - t0) / d), e = 1 - Math.pow(1 - k, 3); el.innerHTML = fmt(from + (to - from) * e); if (k < 1) el._raf = requestAnimationFrame(step); };
+  el._raf = requestAnimationFrame(step);
+}
+function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), 2200); }
+
+/* ---------- units ---------- */
+const isM = () => UNITS === 'metric';
+const tU = () => isM() ? '°C' : '°F';
+const toT = (f) => isM() ? (f - 32) * 5 / 9 : f;
+const fT = (f) => f == null ? '—' : toT(f).toFixed(1) + tU();
+const fTd = (df) => (isM() ? df * 5 / 9 : df).toFixed(1);
+function fVol(m3){
+  if (m3 == null) return '—';
+  if (isM()) { const L = m3 * 1000; return L >= 1e6 ? (L / 1e6).toFixed(L >= 1e8 ? 0 : 1) + 'M L' : Math.round(L).toLocaleString() + ' L'; }
+  const g = m3 * M.M3_TO_GAL; return g >= 1e6 ? (g / 1e6).toFixed(g >= 1e8 ? 0 : 1) + 'M gal' : Math.round(g).toLocaleString() + ' gal';
+}
+const fDepthIn = (inch) => inch == null ? '—' : isM() ? Math.round(inch * 25.4) + ' mm' : inch.toFixed(2) + ' in';
+const fRainMm = (mm) => mm == null ? '—' : isM() ? Math.round(mm).toLocaleString() + ' mm' : (mm / 25.4).toFixed(1) + ' in';
+const fArea = (m2) => isM() ? (m2 >= 1e6 ? (m2 / 1e6).toFixed(2) + ' km²' : (m2 / 1e4).toFixed(1) + ' ha') : (m2 * 10.7639 >= 1e6 ? (m2 * 10.7639 / 1e6).toFixed(1) + 'M sq ft' : Math.round(m2 * 10.7639).toLocaleString() + ' sq ft');
+function setUnits(u){
+  UNITS = u;
+  document.querySelectorAll('#unitToggle button').forEach(b => b.classList.toggle('active', b.dataset.u === u));
+  if (DATA) renderAll(false); else onSlider();
+}
+
+/* ---------- api status ---------- */
+(async function checkApiHealth(){
+  try {
+    const res = await fetch(`${API_BASE}/health`, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) throw new Error();
+    $('apiStatusText').textContent = 'Live data';
+  } catch (e) {
+    $('apiStatusText').textContent = 'Offline'; $('apiStatusDot').classList.add('down');
+    $('demoBtn').style.display = 'flex';
+  }
+})();
+
+/* ---------- map ---------- */
+function initBaseMap(){
+  if (typeof L === 'undefined') { $('map').innerHTML = '<div style="padding:120px 20px;text-align:center;color:#9ca3af">The map library could not load on this network.</div>'; return; }
+  map = L.map('map', { zoomControl:true, preferCanvas:true, worldCopyJump:true }).setView([30, -20], 2.4);
+  baseLight = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { attribution:'&copy; OpenStreetMap &copy; CARTO', subdomains:'abcd', maxZoom:19 });
+  baseSat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution:'Imagery &copy; Esri, Maxar, Earthstar Geographics', maxZoom:19 });
+  baseLight.addTo(map);
+  map.on('click', (e) => {
+    L.popup().setLatLng(e.latlng).setContent(`<div class="mono" style="color:#4b5563">${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}</div><button onclick="runLookupAt(${e.latlng.lat},${e.latlng.lng})">Analyze this point</button>`).openOn(map);
+  });
+}
+initBaseMap();
+
+function drawSite(){
+  if (!map) return;
+  const s = DATA.site;
+  const zoom = RADIUS <= 500 ? 16 : RADIUS <= 1000 ? 15 : RADIUS <= 1500 ? 14 : 14;
+  map.flyTo([s.lat, s.lon], zoom, { duration:1.1 });
+  [marker, circle, landLayer].forEach(l => l && map.removeLayer(l));
+  marker = L.circleMarker([s.lat, s.lon], { radius:6, color:'#fff', weight:2.5, fillColor:'#111827', fillOpacity:1 }).addTo(map);
+  circle = L.circle([s.lat, s.lon], { radius:RADIUS, color:'#111827', weight:1.5, fillOpacity:0, dashArray:'6,6' }).addTo(map);
+  landLayer = L.layerGroup();
+  const land = DATA.land;
+  if (land && land.samples) {
+    const rad = RADIUS <= 500 ? 4.5 : RADIUS <= 1000 ? 3.2 : 2.4;
+    for (const [la, lo, ci] of land.samples) {
+      const cls = land.classes[ci];
+      if (cls === 'unmapped') continue;
+      L.circleMarker([la, lo], { radius:rad, stroke:false, fillColor:LC_COLORS[cls], fillOpacity:0.82 }).addTo(landLayer);
+    }
+  }
+  if (showLand) landLayer.addTo(map);
+  $('mapHint').style.opacity = 0;
+}
+function toggleLandLayer(){
+  showLand = !showLand; $('lcToggle').classList.toggle('active', showLand);
+  $('legend').style.display = showLand && DATA ? 'block' : 'none';
+  if (map && landLayer) showLand ? landLayer.addTo(map) : map.removeLayer(landLayer);
+}
+function toggleSatellite(){
+  showSat = !showSat; $('satToggle').classList.toggle('active', showSat);
+  if (!map) return;
+  if (showSat) { map.removeLayer(baseLight); baseSat.addTo(map); baseSat.bringToBack(); }
+  else { map.removeLayer(baseSat); baseLight.addTo(map); baseLight.bringToBack(); }
+}
+
+/* ---------- lookup ---------- */
+function quickFill(v){ $('locInput').value = v; runLookup(); }
+function runLookupAt(lat, lon){ map && map.closePopup(); fetchSite(`lat=${lat}&lon=${lon}`); }
+function runLookup(){
+  const q = $('locInput').value.trim();
+  if (!q) { $('locInput').focus(); return; }
+  fetchSite(`q=${encodeURIComponent(q)}`);
+}
+function changeRadius(){
+  RADIUS = +$('radiusSel').value;
+  if (DATA && !DATA.sample) fetchSite(`lat=${DATA.site.lat}&lon=${DATA.site.lon}`, DATA.site);
+  else if (DATA) { AREA = Math.PI * RADIUS * RADIUS; drawSite(); renderAll(false); }
+}
+let stepTimer;
+function loadingSteps(on){
+  const veil = $('loadingVeil'), steps = [...document.querySelectorAll('.load-step')];
+  clearInterval(stepTimer);
+  if (!on) { veil.classList.remove('on'); return; }
+  veil.classList.add('on'); steps.forEach(s => s.className = 'load-step');
+  let i = 0; steps[0].classList.add('on');
+  stepTimer = setInterval(() => { if (i < steps.length - 1) { steps[i].className = 'load-step done'; i++; steps[i].classList.add('on'); } }, 1400);
+}
+async function fetchSite(qs, keepSite){
+  const btn = $('searchBtn');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>';
+  loadingSteps(true);
+  try {
+    const res = await fetch(`${API_BASE}/site?${qs}&radius=${RADIUS}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not analyze that location.');
+    if (keepSite && data.site.sub === 'Picked on map') data.site = { ...keepSite, lat: data.site.lat, lon: data.site.lon };
+    data.sample = false;
+    ingest(data);
+  } catch (e) {
+    const offline = !e.message || /Failed to fetch|NetworkError|Unexpected token|JSON/.test(e.message);
+    toast(offline ? 'Live data is unavailable right now. Try the example site.' : e.message);
+    if (offline) $('demoBtn').style.display = 'flex';
+  } finally {
+    loadingSteps(false);
+    btn.disabled = false; btn.textContent = 'Analyze';
+  }
+}
+
+function ingest(data){
+  DATA = data;
+  if (data.land && data.land.radiusMeters) RADIUS = data.land.radiusMeters;
+  AREA = Math.PI * RADIUS * RADIUS;
+  $('radiusSel').value = String(RADIUS);
+  COVER = data.land && data.land.cover ? data.land.cover : { roof:0.22, paved:0.30, tree:0.12, grass:0.10, water:0.01, unmapped:0.25 };
+  EFF = M.effectiveCover(COVER);
+  const cl = data.climatology;
+  AIR_F = data.climate && data.climate.airTempF != null ? data.climate.airTempF : cl && cl.tempMaxC ? M.cToF(cl.tempMaxC[new Date().getMonth()]) : 80;
+  CLIMATE_MODE = data.climateMode || 'temperate';
+  $('climSel').value = CLIMATE_MODE;
+  const r = data.rainfall;
+  const storm = r && r.p90StormMm ? Math.round((r.p90StormMm / 25.4) / 0.05) * 0.05 : 1.25;
+  $('stormSlider').value = Math.min(6, Math.max(0.25, storm));
+  if (PENDING) { applyState(PENDING); PENDING = null; }
+  $('emptyRight').style.display = 'none';
+  $('resultsRight').style.display = 'block';
+  ['shareBtn', 'exportBtn'].forEach(id => $(id).disabled = false);
+  drawSite();
+  renderAll(true);
+}
+
+/* ---------- render ---------- */
+function renderAll(first){
+  const d = DATA, s = d.site;
+  $('sampleBanner').style.display = d.sample ? 'block' : 'none';
+  const errs = Object.keys(d.errors || {});
+  const names = { climate:'recent temperature', climatology:'climate normals', rainfall:'10-year rainfall', landcover:'land cover' };
+  $('errorBanner').style.display = errs.length ? 'block' : 'none';
+  $('errorBanner').textContent = errs.length ? 'Some sources did not respond (' + errs.map(k => names[k] || k).join(', ') + '). Those parts use typical values.' : '';
+
+  $('locName').textContent = s.name;
+  $('locSub').textContent = s.sub || '';
+  $('coordsLabel').textContent = `${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}`;
+  $('climVal').textContent = M.CLIMATE_PARAMS[d.climateMode || 'temperate'].label;
+  const obs = d.climate && d.climate.observationDate ? d.climate.observationDate.replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') : null;
+  $('tsTag').textContent = d.sample ? 'Example (not real)' : obs ? `NASA obs ${obs}` : 'Live';
+  $('climHint').textContent = d.climatology ? `Auto: ${M.CLIMATE_PARAMS[d.climateMode].label}, from NASA climate normals.` : 'Climate normals unavailable. Set manually.';
+
+  const surf = M.computeSurfaceTempF(AIR_F, EFF.imperviousPct, EFF.canopyPct), uhi = surf - AIR_F;
+  const live = d.climate && d.climate.airTempF != null;
+  tween($('kAir'), toT(AIR_F), v => v.toFixed(1) + `<small>${tU()}</small>`);
+  $('kAirS').textContent = live ? 'NASA POWER, latest day' : 'Monthly normal high';
+  tween($('kSurf'), toT(surf), v => v.toFixed(1) + `<small>${tU()}</small>`);
+  tween($('kUhi'), isM() ? uhi * 5 / 9 : uhi, v => '+' + v.toFixed(1) + `<small>${tU()}</small>`);
+  tween($('kImp'), EFF.imperviousPct, v => v.toFixed(0) + '<small>%</small>');
+  tween($('kCan'), EFF.canopyPct, v => v.toFixed(0) + '<small>%</small>');
+  const rainMm = d.rainfall ? d.rainfall.annualMeanMm : d.climatology ? d.climatology.annualPrecipMm : null;
+  $('kRain').innerHTML = rainMm == null ? '—' : fRainMm(rainMm).replace(/ (in|mm)$/, '<small> $1</small>');
+  $('kRainS').textContent = d.rainfall ? `${d.rainfall.firstYear || ''}–${d.rainfall.lastYear || ''} average` : 'Climate normal';
+
+  let tier, tile, icon, text;
+  if (uhi >= 12) { tier = 'Severe heat island'; tile = 't-heat'; icon = 'alert'; }
+  else if (uhi >= 7) { tier = 'Strong heat island'; tile = 't-heat'; icon = 'alert'; }
+  else if (uhi >= 3) { tier = 'Moderate heat island'; tile = 't-warn'; icon = 'sun'; }
+  else { tier = 'Low heat island'; tile = 't-leaf'; icon = 'check'; }
+  $('kUhiS').textContent = tier;
+  const it = $('uhiIconTile'); it.className = 'tile ' + tile; it.innerHTML = `<i data-icon="${icon}"></i>`; hydrateIcons(it);
+  $('uhiTier').textContent = tier;
+  $('uhiText').textContent = `Surfaces run about ${fTd(uhi)}${tU()} above air temperature, driven by ${EFF.imperviousPct.toFixed(0)}% impervious cover and ${EFF.canopyPct.toFixed(0)}% mapped canopy.`;
+  $('satTempVal').textContent = d.climate && d.climate.satelliteSurfaceTempF != null ? fT(d.climate.satelliteSurfaceTempF) : 'n/a';
+  $('modelTempVal').textContent = fT(surf);
+  $('humVal').textContent = d.climate && d.climate.humidityPct != null ? Math.round(d.climate.humidityPct) + '%' : 'n/a';
+  $('cellsVal').textContent = d.land ? `${d.land.cells.toLocaleString()} at ${d.land.spacing} m` : 'n/a';
+
+  renderLandCover();
+  renderClimate();
+  onSlider();
+}
+
+function renderLandCover(){
+  const keys = ['roof', 'paved', 'tree', 'grass', 'water', 'unmapped'];
+  $('lcArea').textContent = fArea(AREA);
+  const bar = $('lcBar');
+  bar.innerHTML = keys.map(k => `<div title="${LC_LABELS[k]}" data-w="${(COVER[k] * 100).toFixed(2)}" style="background:${LC_COLORS[k]}"></div>`).join('');
+  setTimeout(() => bar.querySelectorAll('div').forEach(dv => dv.style.width = dv.dataset.w + '%'), 80);
+  $('lcTable').innerHTML = keys.map(k => `<tr><td><i class="sw" style="background:${LC_COLORS[k]}"></i>${LC_LABELS[k]}</td><td>${(COVER[k] * 100).toFixed(1)}%</td><td>${fArea(COVER[k] * AREA)}</td></tr>`).join('');
+  const land = DATA.land;
+  $('lcNote').textContent = land ? `${land.features.toLocaleString()} mapped features. Unmapped lots are counted as ${Math.round(M.UNMAPPED_IMPERVIOUS * 100)}% roofed or paved (adjustable under Assumptions).` : 'Land cover did not load, so a typical suburban mix is shown.';
+  $('legend').innerHTML = '<b>Land cover</b>' + keys.filter(k => k !== 'unmapped').map(k => `<div><span><i class="sw" style="background:${LC_COLORS[k]}"></i>${LC_LABELS[k]}</span><span class="mono">${(COVER[k] * 100).toFixed(0)}%</span></div>`).join('');
+  $('legend').style.display = showLand ? 'block' : 'none';
+}
+
+/* small svg helpers */
+const svgText = (x, y, t, o = {}) => `<text x="${x}" y="${y}" font-family="IBM Plex Sans" font-size="${o.size || 10}" fill="${o.fill || '#9ca3af'}" text-anchor="${o.anchor || 'start'}">${t}</text>`;
+function renderClimate(){
+  const c = DATA.climatology, r = DATA.rainfall, svg = $('climChart');
+  if (!c) { svg.innerHTML = svgText(210, 95, 'Climate normals unavailable', { anchor:'middle', size:12 }); $('climStats').innerHTML = ''; return; }
+  $('climDesc').textContent = `Long-term monthly averages · ${M.CLIMATE_PARAMS[c.climateMode].label}`;
+  const W = 420, H = 190, L = 32, R = 32, T = 10, B = 22, pw = W - L - R, ph = H - T - B;
+  const conv = (v) => isM() ? v : M.cToF(v);
+  const temps = c.tempMaxC.concat(c.tempC).filter(v => v != null).map(conv);
+  const tmin = Math.floor((Math.min(...temps) - 2) / 5) * 5, tmax = Math.ceil((Math.max(...temps) + 2) / 5) * 5;
+  const pr = c.precipMm.map(v => v == null ? 0 : (isM() ? v : v / 25.4));
+  const pmax = Math.max(...pr) * 1.2 || 1;
+  const x = (i) => L + (i + 0.5) * pw / 12, yT = (v) => T + ph - (v - tmin) / (tmax - tmin) * ph, yP = (v) => T + ph - (v / pmax) * ph;
+  let g = '';
+  for (let k = 0; k <= 4; k++) {
+    const tv = tmin + (tmax - tmin) * k / 4, yy = yT(tv);
+    g += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="#eef0f3"/>` + svgText(L - 5, yy + 3, Math.round(tv) + '°', { anchor:'end' });
+    const pv = pmax * k / 4; g += svgText(W - R + 5, yP(pv) + 3, isM() ? Math.round(pv) : pv.toFixed(1), { fill:'#6b8fd6' });
+  }
+  pr.forEach((v, i) => { g += `<rect x="${x(i) - 9}" y="${yP(v)}" width="18" height="${T + ph - yP(v)}" rx="2" fill="#bfd4fb"/>`; });
+  const pts = (arr) => arr.map((v, i) => v == null ? '' : `${x(i)},${yT(conv(v))}`).join(' ');
+  const line = (arr, col) => `<polyline class="cline" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" points="${pts(arr)}"/>` + arr.map((v, i) => v == null ? '' : `<circle cx="${x(i)}" cy="${yT(conv(v))}" r="2.4" fill="#fff" stroke="${col}" stroke-width="1.6"/>`).join('');
+  g += line(c.tempMaxC, '#c2410c') + line(c.tempC, '#f08a4b');
+  c.months.forEach((m, i) => { g += svgText(x(i), H - 6, m[0] + m.slice(1, 3).toLowerCase(), { anchor:'middle' }); });
+  g += svgText(L - 5, H - 6, tU(), { anchor:'end' }) + svgText(W - R + 5, H - 6, isM() ? 'mm' : 'in', { fill:'#6b8fd6' });
+  svg.innerHTML = g;
+  svg.querySelectorAll('.cline').forEach(pl => { const len = pl.getTotalLength ? pl.getTotalLength() : 600; pl.style.strokeDasharray = len; pl.style.strokeDashoffset = len; pl.getBoundingClientRect(); pl.style.transition = 'stroke-dashoffset 1.1s cubic-bezier(.22,.61,.36,1)'; pl.style.strokeDashoffset = 0; });
+  const stats = [
+    ['Mean annual temp', fT(M.cToF(c.annualTempC))],
+    ['Warmest month', fT(M.cToF(c.warmestC))],
+    ['Peak irradiance', c.rsPeak ? c.rsPeak + ' W/m²' : '—'],
+    ['Annual rainfall', fRainMm(r ? r.annualMeanMm : c.annualPrecipMm)],
+    ['Storm days / yr', r && r.stormDaysPerYear != null ? r.stormDaysPerYear : '—'],
+    ['Peak solar month', c.peakSolarKwh ? c.peakSolarKwh + ' kWh/m²/d' : '—']
+  ];
+  $('climStats').innerHTML = stats.map(([l, v]) => `<div class="mini"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('');
+}
+
+/* ---------- tabs ---------- */
+function ctlTab(t){
+  document.querySelectorAll('#ctlTabs .tab').forEach(b => b.classList.toggle('active', b.dataset.t === t));
+  document.querySelectorAll('#scenarioPane .tab-body').forEach(b => b.classList.toggle('active', b.dataset.c === t));
+}
+function resTab(t){
+  document.querySelectorAll('#resTabs .tab').forEach(b => b.classList.toggle('active', b.dataset.t === t));
+  document.querySelectorAll('#resultsRight .tab-body').forEach(b => b.classList.toggle('active', b.dataset.r === t));
+  $('rightBody').scrollTop = 0;
+  if (t === 'compare') renderCompare();
+}
+function toggleMenu(e){ e.stopPropagation(); $('exportMenu').classList.toggle('open'); }
+document.addEventListener('click', () => $('exportMenu').classList.remove('open'));
+
+/* ---------- scenario controls ---------- */
+function setClimate(mode){ CLIMATE_MODE = mode; $('climSel').value = mode; if (DATA) onSlider(); }
+function setSoil(g){ SOIL = g; $('soilSel').value = g; if (DATA) onSlider(); }
+function readSliders(){
+  return { roofPct:+$('roofSlider').value, pavePct:+$('paveSlider').value, treePts:+$('treeSlider').value,
+    harvestPct:+$('harvestSlider').value, cisternIn:+$('cisternSlider').value, designStormIn:+$('stormSlider').value };
+}
+function paintRange(el){ el.style.setProperty('--p', ((el.value - el.min) / (el.max - el.min)) * 100 + '%'); }
+function bump(id){ const b = $(id); if (!b) return; b.classList.add('bump'); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('bump'), 260); }
+function onAssume(src){
+  M.ALBEDO.coolRoof = +$('albSlider').value;
+  M.UNMAPPED_IMPERVIOUS = +$('unmapSlider').value;
+  M.HARVEST_EFFICIENCY = +$('effSlider').value;
+  $('vAlb').textContent = M.ALBEDO.coolRoof.toFixed(2);
+  $('vUnmap').textContent = Math.round(M.UNMAPPED_IMPERVIOUS * 100) + '%';
+  $('vEff').textContent = M.HARVEST_EFFICIENCY.toFixed(2);
+  if (src) bump({ albSlider:'vAlb', unmapSlider:'vUnmap', effSlider:'vEff' }[src.id]);
+  document.querySelectorAll('input[type=range]').forEach(paintRange);
+  if (DATA) { EFF = M.effectiveCover(COVER); renderAll(false); }
+}
+function resetScenario(){
+  ['roofSlider', 'paveSlider', 'treeSlider', 'harvestSlider'].forEach(id => $(id).value = 0);
+  $('cisternSlider').value = 1;
+  $('albSlider').value = DEFAULTS.albedo; $('unmapSlider').value = DEFAULTS.unmapped; $('effSlider').value = DEFAULTS.eff;
+  if (DATA) { const r = DATA.rainfall; $('stormSlider').value = r && r.p90StormMm ? Math.round((r.p90StormMm / 25.4) / 0.05) * 0.05 : 1.25; setClimate(DATA.climateMode || 'temperate'); }
+  setSoil('B'); onAssume();
+}
+
+function heatFor(v){
+  const c = DATA.climatology;
+  return M.runMitigationModel({ airTempF:AIR_F, imperviousPct:EFF.imperviousPct, canopyPct:EFF.canopyPct, cover:COVER,
+    roofPct:v.roofPct, pavePct:v.pavePct, treePts:v.treePts, climateMode:CLIMATE_MODE,
+    rsPeak:c ? c.rsPeak : null, peakInsolationKwh:c ? c.peakSolarKwh : null, siteAreaM2:AREA });
+}
+function waterFor(v){
+  return M.runStormwaterModel({ cover:COVER, pavePct:v.pavePct, treePts:v.treePts, harvestPct:v.harvestPct, cisternIn:v.cisternIn,
+    soil:SOIL, designStormIn:v.designStormIn, rain:DATA.rainfall, siteAreaM2:AREA });
+}
+
+function onSlider(src){
+  document.querySelectorAll('input[type=range]').forEach(paintRange);
+  if (src && src.id) bump({ roofSlider:'vRoof', paveSlider:'vPave', treeSlider:'vTree', harvestSlider:'vHarvest', cisternSlider:'vCistern', stormSlider:'vStorm' }[src.id]);
+  const v = readSliders();
+  $('vRoof').textContent = v.roofPct + '%'; $('vPave').textContent = v.pavePct + '%'; $('vTree').textContent = '+' + v.treePts + ' pts';
+  $('vHarvest').textContent = v.harvestPct + '%'; $('vCistern').textContent = fDepthIn(v.cisternIn); $('vStorm').textContent = fDepthIn(v.designStormIn);
+  if (!DATA) return;
+  const heat = heatFor(v), water = waterFor(v);
+  LAST = { heat, water, inputs:{ ...v, soil:SOIL, climateMode:CLIMATE_MODE, radius:RADIUS } };
+
+  // heat tab
+  tween($('deltaT'), isM() ? heat.totalDeltaF * 5 / 9 : heat.totalDeltaF, x => '−' + x.toFixed(1) + `<small>${tU()}</small>`, 380);
+  $('heatBeforeV').textContent = fT(heat.baselineSurfF); $('newSurf').textContent = fT(heat.newSurfF);
+  $('heatBefore').style.width = '100%';
+  $('heatAfter').style.width = Math.max(4, 100 * heat.newSurfF / Math.max(heat.baselineSurfF, 1)) + '%';
+  const brk = [
+    ['Cool roofs', v.roofPct ? fArea(heat.roofAreaShare * AREA * v.roofPct / 100) : '—', heat.roofCoolingF, '#c2410c'],
+    ['Permeable pavement', v.pavePct ? fArea(heat.paveAreaShare * AREA * v.pavePct / 100) : '—', heat.paveCoolingF, '#9ca3af'],
+    ['Tree canopy', v.treePts ? fArea(AREA * v.treePts / 100) : '—', heat.canopyCoolingF, '#15803d']
+  ];
+  const maxC = Math.max(0.1, ...brk.map(b => b[2]));
+  $('heatBreak').innerHTML = brk.map(([n, a, cF, col]) => `<tr><td><i class="sw" style="background:${col}"></i>${n}</td><td>${a}</td><td><span style="display:inline-block;width:60px;height:6px;background:#f1f2f4;border-radius:3px;vertical-align:middle;margin-right:8px;overflow:hidden"><span style="display:block;height:100%;width:${100 * cF / maxC}%;background:${col};transition:width .5s"></span></span>${fTd(cF)}${tU()}</td></tr>`).join('');
+  $('albedoDelta').textContent = '+' + heat.albedoDelta.toFixed(3);
+  $('fluxDelta').textContent = '−' + heat.fluxDeltaWm2 + ' W/m²';
+  $('rsUsed').textContent = heat.rsUsed + ' W/m²';
+  $('rsSrc').textContent = DATA.climatology && DATA.climatology.rsPeak ? 'from site NASA data' : 'climate default';
+  $('reflected').textContent = heat.reflectedMWhDay == null ? '—' : heat.reflectedMWhDay.toLocaleString() + ' MWh';
+  $('hUsed').textContent = M.CLIMATE_PARAMS[CLIMATE_MODE].h;
+  $('climUsed').textContent = M.CLIMATE_PARAMS[CLIMATE_MODE].label;
+
+  // stormwater tab
+  tween($('runoffCut'), water.runoffReductionPct, x => x.toFixed(0) + '<small>%</small>', 380);
+  $('runoffCaption').textContent = `${fDepthIn(water.designStormIn)} storm, soil group ${water.soil}, runoff coefficient ${water.runoffCoefficient}`;
+  $('swBase').textContent = fVol(water.baseRunoffM3); $('swNew').textContent = fVol(water.newRunoffM3);
+  $('waterBefore').style.width = water.baseRunoffM3 > 0 ? '100%' : '0%';
+  $('waterAfter').style.width = water.baseRunoffM3 > 0 ? Math.max(2, 100 * water.newRunoffM3 / water.baseRunoffM3) + '%' : '0%';
+  $('surfTable').innerHTML = water.bySurface.map(s => `<tr><td><i class="sw" style="background:${SURF_COLORS[s.key] || '#ccc'}"></i>${SURF_LABELS[s.key] || s.key}</td><td>${s.areaPct}%</td><td>${s.cn}</td><td>${s.sharePct}%</td></tr>`).join('');
+  const ann = water.annualBaseRunoffM3 != null, rn = DATA.rainfall;
+  $('swAnnual').textContent = ann ? fVol(water.annualBaseRunoffM3 - water.annualNewRunoffM3) : '—';
+  $('swAnnualS').textContent = ann ? `${water.annualRunoffReductionPct}% of ${fVol(water.annualBaseRunoffM3)}` : 'needs rainfall record';
+  $('swShare').textContent = ann && water.annualRunoffShareOfRainPct != null ? water.annualRunoffShareOfRainPct + '%' : '—';
+  $('swDepth').textContent = fDepthIn(water.baseRunoffIn); $('swDepthS').textContent = 'scenario ' + fDepthIn(water.newRunoffIn);
+  $('sP90').textContent = rn && rn.p90StormMm != null ? fRainMm(rn.p90StormMm) : '—';
+  $('sP95').textContent = rn && rn.p95StormMm != null ? fRainMm(rn.p95StormMm) : '—';
+  $('sMax').textContent = rn && rn.maxDayMm != null ? fRainMm(rn.maxDayMm) : '—';
+  $('stormSub').textContent = rn && rn.firstYear ? `From NASA daily rainfall, ${rn.firstYear}–${rn.lastYear}` : rn ? 'From NASA daily rainfall' : 'Rainfall record unavailable';
+
+  // rainwater tab
+  $('swCaptured').textContent = ann ? fVol(water.annualCapturedM3) : '—';
+  $('swCapturedS').textContent = ann ? (v.harvestPct ? `Indoor water for about ${water.capturedPeopleSupplied.toLocaleString()} people at 82 gal/day` : 'Set “Roofs with cisterns” under Water to start harvesting') : 'Needs the rainfall record';
+  $('swPotential').textContent = ann ? fVol(water.harvestPotentialM3) : '—';
+  $('swPotentialS').textContent = ann ? `${water.potentialPeopleSupplied.toLocaleString()} people` : '';
+  $('roofArea').textContent = fArea(COVER.roof * AREA);
+  $('swRain').textContent = ann ? fRainMm(water.annualRainMm) : '—';
+  renderHarvestChart(v); renderCisternChart(v);
+
+  renderSummary(v, heat, water);
+  if ($('resTabs').querySelector('.tab.active').dataset.t === 'compare') renderCompare();
+  writeHash(v);
+}
+
+function renderHarvestChart(v){
+  const svg = $('harvestChart'), c = DATA.climatology;
+  if (!c) { svg.innerHTML = svgText(210, 85, 'Monthly rainfall unavailable', { anchor:'middle', size:12 }); return; }
+  const roofM2 = COVER.roof * AREA * (v.harvestPct / 100);
+  const vols = c.precipMm.map(mm => (mm || 0) / 1000 * roofM2 * M.HARVEST_EFFICIENCY);
+  const W = 420, H = 170, L = 46, T = 8, B = 22, pw = W - L - 8, ph = H - T - B;
+  const conv = (m3) => isM() ? m3 * 1000 : m3 * M.M3_TO_GAL;
+  const vals = vols.map(conv), max = Math.max(...vals) * 1.15 || 1;
+  const unit = isM() ? 'L' : 'gal';
+  const short = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : Math.round(n);
+  let g = '';
+  for (let k = 0; k <= 3; k++) { const vv = max * k / 3, y = T + ph - (vv / max) * ph; g += `<line x1="${L}" x2="${W - 8}" y1="${y}" y2="${y}" stroke="#eef0f3"/>` + svgText(L - 5, y + 3, short(vv), { anchor:'end' }); }
+  vals.forEach((vv, i) => { const x = L + i * pw / 12 + 5, w = pw / 12 - 10, h = (vv / max) * ph; g += `<rect x="${x}" y="${T + ph - h}" width="${w}" height="${h}" rx="2" fill="#3b82f6" opacity="${v.harvestPct ? 0.85 : 0.25}"><title>${c.months[i]}: ${Math.round(vv).toLocaleString()} ${unit}</title></rect>` + svgText(x + w / 2, H - 6, c.months[i][0] + c.months[i].slice(1, 3).toLowerCase(), { anchor:'middle' }); });
+  g += svgText(4, T + 8, unit);
+  if (!v.harvestPct) g += svgText(W / 2 + 20, H / 2 - 10, 'Set roofs with cisterns to see harvest', { anchor:'middle', size:11.5, fill:'#4b5563' });
+  svg.innerHTML = g;
+}
+function renderCisternChart(v){
+  const svg = $('cisternChart');
+  const sizes = []; for (let s = 0.25; s <= 3.001; s += 0.25) sizes.push(+s.toFixed(2));
+  const curve = M.cisternCurve(DATA.rainfall, sizes);
+  const tip = $('cisternTip').querySelector('span');
+  if (!curve) { svg.innerHTML = svgText(210, 90, 'Rainfall record unavailable', { anchor:'middle', size:12 }); tip.textContent = 'Needs the 10-year rainfall record.'; return; }
+  const W = 420, H = 180, L = 36, R = 10, T = 10, B = 26, pw = W - L - R, ph = H - T - B;
+  const x = (s) => L + (s - 0.25) / (3 - 0.25) * pw, y = (p) => T + ph - p / 100 * ph;
+  let g = '';
+  for (let p = 0; p <= 100; p += 25) g += `<line x1="${L}" x2="${W - R}" y1="${y(p)}" y2="${y(p)}" stroke="#eef0f3"/>` + svgText(L - 5, y(p) + 3, p + '%', { anchor:'end' });
+  [0.5, 1, 1.5, 2, 2.5, 3].forEach(s => { g += svgText(x(s), H - 8, fDepthIn(s), { anchor:'middle' }); });
+  const pts = curve.map(c => `${x(c.sizeIn)},${y(c.capturePct)}`).join(' ');
+  g += `<polygon points="${x(0.25)},${y(0)} ${pts} ${x(3)},${y(0)}" fill="#1d4ed8" opacity=".07"/><polyline fill="none" stroke="#1d4ed8" stroke-width="2" points="${pts}"/>`;
+  const cur = Math.min(3, Math.max(0.25, v.cisternIn));
+  const curPct = M.cisternCurve(DATA.rainfall, [cur])[0].capturePct;
+  g += `<line x1="${x(cur)}" x2="${x(cur)}" y1="${T}" y2="${T + ph}" stroke="#111827" stroke-dasharray="3 3"/><circle cx="${x(cur)}" cy="${y(curPct)}" r="4.5" fill="#fff" stroke="#111827" stroke-width="2"/>`;
+  const lbl = `${fDepthIn(cur)} → ${curPct}% captured`, lw = lbl.length * 6 + 16;
+  const lx = x(cur) + 8 + lw > W - R ? x(cur) - 8 - lw : x(cur) + 8;
+  g += `<g transform="translate(${lx},${Math.min(Math.max(y(curPct) + 8, T + 4), T + ph - 24)})"><rect width="${lw}" height="20" rx="4" fill="#111827"/>${svgText(8, 13.5, lbl, { fill:'#fff', size:10.5 })}</g>`;
+  svg.innerHTML = g;
+  const knee = curve.find(c => c.capturePct >= 80);
+  tip.textContent = knee ? `About ${fDepthIn(knee.sizeIn)} of storage captures 80% of yearly roof runoff here. Beyond that, each extra inch adds less.` : 'Even 3 in of storage captures under 80% here, because large storms are common.';
+}
+
+/* ---------- saved scenarios + compare ---------- */
+function saveScenario(){
+  if (!DATA) { toast('Analyze a site first'); return; }
+  const v = readSliders();
+  const name = $('scenName').value.trim() || `Scenario ${String.fromCharCode(65 + SAVED.length)}`;
+  SAVED.push({ name, v }); $('scenName').value = '';
+  renderSaved(); toast(`Saved “${name}”`);
+}
+function removeScenario(i){ SAVED.splice(i, 1); renderSaved(); renderCompare(); }
+function loadScenario(i){ applyState(SAVED[i].v); onSlider(); toast(`Loaded “${SAVED[i].name}”`); }
+function renderSaved(){
+  const el = $('savedList');
+  if (!SAVED.length) { el.innerHTML = '<div class="hint">Save a few combinations, then open the Compare tab.</div>'; return; }
+  el.innerHTML = SAVED.map((s, i) => `<div class="saved-item"><div style="cursor:pointer" onclick="loadScenario(${i})"><b>${s.name.replace(/</g, '&lt;')}</b><br><span>Roofs ${s.v.roofPct}% · Pave ${s.v.pavePct}% · Trees +${s.v.treePts} · Cisterns ${s.v.harvestPct}%</span></div><button onclick="removeScenario(${i})" aria-label="Remove"><i data-icon="x"></i></button></div>`).join('');
+  hydrateIcons(el);
+}
+function renderCompare(){
+  if (!DATA) return;
+  const cols = [{ name:'Current', v:readSliders() }, ...SAVED];
+  const res = cols.map(c => ({ name:c.name, v:c.v, h:heatFor(c.v), w:waterFor({ ...c.v, designStormIn:readSliders().designStormIn }) }));
+  const rows = [
+    ['Cool roofs', r => r.v.roofPct + '%'], ['Permeable pavement', r => r.v.pavePct + '%'], ['Added canopy', r => '+' + r.v.treePts + ' pts'], ['Roofs with cisterns', r => r.v.harvestPct + '%'],
+    ['Surface cooling', r => fTd(r.h.totalDeltaF) + tU(), r => r.h.totalDeltaF],
+    ['Storm runoff cut', r => r.w.runoffReductionPct + '%', r => r.w.runoffReductionPct],
+    ['Annual runoff cut', r => r.w.annualBaseRunoffM3 != null ? fVol(r.w.annualBaseRunoffM3 - r.w.annualNewRunoffM3) : '—', r => r.w.annualBaseRunoffM3 != null ? r.w.annualBaseRunoffM3 - r.w.annualNewRunoffM3 : null],
+    ['Rain harvested / yr', r => r.w.annualCapturedM3 != null ? fVol(r.w.annualCapturedM3) : '—', r => r.w.annualCapturedM3]
+  ];
+  let html = '<thead><tr><th>Metric</th>' + res.map(r => `<th>${r.name.replace(/</g, '&lt;')}</th>`).join('') + '</tr></thead><tbody>';
+  for (const [label, f, score] of rows) {
+    let best = -1;
+    if (score && res.length > 1) { const vals = res.map(score); const mx = Math.max(...vals.filter(x => x != null)); if (mx > 0) best = vals.indexOf(mx); }
+    html += `<tr><td>${label}</td>` + res.map((r, i) => `<td class="${i === best ? 'best' : ''}">${f(r)}</td>`).join('') + '</tr>';
+  }
+  $('cmpTable').innerHTML = html + '</tbody>';
+}
+
+/* ---------- plain-language summary ---------- */
+function renderSummary(v, heat, water){
+  const s = DATA.site, c = DATA.climatology;
+  const imp = Math.round(EFF.imperviousPct), can = Math.round(EFF.canopyPct);
+  const uhi = M.computeSurfaceTempF(AIR_F, EFF.imperviousPct, EFF.canopyPct) - AIR_F;
+  const deg = (df) => fTd(Math.abs(df)) + '°';
+  const share = water.annualRunoffShareOfRainPct;
+  const heatOpts = [
+    ['cool roofs', 'Coating half the roofs', heatFor({ roofPct:50, pavePct:0, treePts:0 }).totalDeltaF],
+    ['lighter permeable pavement', 'Replacing half the pavement', heatFor({ roofPct:0, pavePct:50, treePts:0 }).totalDeltaF],
+    ['more trees', 'Adding 10 points of canopy', heatFor({ roofPct:0, pavePct:0, treePts:10 }).totalDeltaF]
+  ].sort((a, b) => b[2] - a[2]);
+  const base = { harvestPct:0, pavePct:0, treePts:0, cisternIn:1, designStormIn:v.designStormIn };
+  const waterOpts = [
+    ['rooftop cisterns', 'Connecting half the roofs', waterFor({ ...base, harvestPct:50 }).runoffReductionPct],
+    ['permeable pavement', 'Replacing half the pavement', waterFor({ ...base, pavePct:50 }).runoffReductionPct],
+    ['more trees', 'Adding 10 points of canopy', waterFor({ ...base, treePts:10 }).runoffReductionPct]
+  ].sort((a, b) => b[2] - a[2]);
+  let hot, meaning;
+  if (uhi >= 12) { hot = 'Severe heat island'; meaning = 'Paved and roofed surfaces can get dangerously hot on summer afternoons.'; }
+  else if (uhi >= 7) { hot = 'Strong heat island'; meaning = 'The area holds noticeably more heat than a well-shaded neighborhood.'; }
+  else if (uhi >= 3) { hot = 'Moderate heat island'; meaning = 'Some extra heat, with clear room to cool it down.'; }
+  else { hot = 'Low heat island'; meaning = 'Trees and open ground keep surfaces close to air temperature.'; }
+  const wet = share == null ? '' : share >= 35 ? 'most rain runs off' : share >= 20 ? 'a large share of rain runs off' : 'most rain soaks in';
+  $('sumVerdict').textContent = `${s.name}: ${hot.toLowerCase()}, ${imp}% impervious${wet ? ', and ' + wet : ''}.`;
+  const item = (icon, tile, title, text) => `<div class="sum-item"><span class="tile ${tile}"><i data-icon="${icon}"></i></span><div><h5>${title}</h5><p>${text}</p></div></div>`;
+  const changed = v.roofPct || v.pavePct || v.treePts || v.harvestPct;
+  const items = [
+    item('building', 't-ink', 'What the area is made of', `About <b>${imp}%</b> of the land within ${RADIUS >= 1000 ? RADIUS / 1000 + ' km' : RADIUS + ' m'} is roofs, roads or parking. Mapped trees cover <b>${can}%</b>.`),
+    item('thermo', 't-heat', 'How hot it gets', `Surfaces run about <b>${deg(uhi)}</b> hotter than the air. ${meaning}`),
+    share != null
+      ? item('rain', 't-water', 'Where the rain goes', `About <b>${fRainMm(water.annualRainMm)}</b> of rain falls in a year. Roughly <b>${Math.round(share)}%</b> cannot soak in and flows to streets and storm drains.`)
+      : item('rain', 't-water', 'Where the rain goes', `A ${fDepthIn(water.designStormIn)} storm sends about <b>${fVol(water.baseRunoffM3)}</b> of water to the drains.`),
+    changed
+      ? item('check', 't-leaf', 'What the current scenario does', `Surfaces cool by about <b>${deg(heat.totalDeltaF)}</b> and storm runoff drops <b>${Math.round(water.runoffReductionPct)}%</b>.` + (v.harvestPct && water.capturedPeopleSupplied ? ` Stored rainwater could cover indoor use for about <b>${water.capturedPeopleSupplied.toLocaleString()} people</b>.` : ''))
+      : item('check', 't-leaf', 'Try a scenario', 'Adjust the controls on the left to see the effect of cool roofs, permeable pavement, trees and cisterns.'),
+    item('sun', 't-heat', 'Most effective for heat', `<b>${heatOpts[0][0][0].toUpperCase() + heatOpts[0][0].slice(1)}</b>. ${heatOpts[0][1]} cools surfaces about <b>${deg(heatOpts[0][2])}</b>. Next is ${heatOpts[1][0]}.`),
+    item('drop', 't-water', 'Most effective for flooding', `<b>${waterOpts[0][0][0].toUpperCase() + waterOpts[0][0].slice(1)}</b>. ${waterOpts[0][1]} cuts storm runoff about <b>${Math.round(waterOpts[0][2])}%</b>. Next is ${waterOpts[1][0]}.`)
+  ];
+  const list = $('sumList'); list.innerHTML = items.join(''); hydrateIcons(list);
+  $('sumFoot').textContent = DATA.sample ? 'Example site: the numbers are made up.' : 'Screening estimates from NASA climate data, OpenStreetMap and standard engineering methods. Not a substitute for site design.';
+}
+
+/* ---------- share link (URL hash) ---------- */
+function writeHash(v){
+  if (!DATA || DATA.sample) return;
+  const p = new URLSearchParams({ lat:DATA.site.lat.toFixed(5), lon:DATA.site.lon.toFixed(5), r:RADIUS, roof:v.roofPct, pave:v.pavePct, tree:v.treePts, harv:v.harvestPct, cis:v.cisternIn, storm:v.designStormIn, soil:SOIL, clim:CLIMATE_MODE, n:DATA.site.name });
+  history.replaceState(null, '', '#' + p.toString());
+}
+function applyState(st){
+  const set = (id, val) => { if (val != null && !isNaN(val)) $(id).value = val; };
+  set('roofSlider', st.roofPct); set('paveSlider', st.pavePct); set('treeSlider', st.treePts);
+  set('harvestSlider', st.harvestPct); set('cisternSlider', st.cisternIn); set('stormSlider', st.designStormIn);
+  if (st.soil) setSoil(st.soil);
+  if (st.clim && M.CLIMATE_PARAMS[st.clim]) setClimate(st.clim);
+}
+async function shareLink(){
+  try { await navigator.clipboard.writeText(location.href); toast('Link copied. It reopens this site and scenario.'); }
+  catch (e) { toast('Copy the address bar to share this scenario.'); }
+}
+(function readHash(){
+  if (!location.hash.includes('lat=')) return;
+  const p = new URLSearchParams(location.hash.slice(1));
+  const lat = parseFloat(p.get('lat')), lon = parseFloat(p.get('lon'));
+  if (isNaN(lat) || isNaN(lon)) return;
+  RADIUS = parseInt(p.get('r')) || 1000; $('radiusSel').value = String(RADIUS);
+  PENDING = { roofPct:+p.get('roof'), pavePct:+p.get('pave'), treePts:+p.get('tree'), harvestPct:+p.get('harv'), cisternIn:+p.get('cis') || 1, designStormIn:+p.get('storm') || null, soil:p.get('soil'), clim:p.get('clim') };
+  fetchSite(`lat=${lat}&lon=${lon}`, p.get('n') ? { name:p.get('n'), sub:'Shared scenario' } : null);
+})();
+
+/* ---------- export ---------- */
+function download(name, text, type){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+const slug = () => (DATA.site.name || 'site').replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+function exportCSV(){
+  if (!DATA) return;
+  const { heat, water, inputs } = LAST, s = DATA.site;
+  const rows = [
+    ['Thermal Ground scenario report', new Date().toISOString()], ['Data', DATA.sample ? 'EXAMPLE SITE (made-up numbers)' : 'Live: NASA POWER, OpenStreetMap'],
+    ['Location', s.name], ['Region', s.sub || ''], ['Latitude', s.lat], ['Longitude', s.lon], ['Analysis radius (m)', RADIUS],
+    ['Climate class', M.CLIMATE_PARAMS[CLIMATE_MODE].label], ['Soil group', SOIL],
+    ...Object.entries(COVER).map(([k, v]) => ['Land cover ' + k + ' (%)', (v * 100).toFixed(1)]),
+    ['Impervious (%)', EFF.imperviousPct.toFixed(1)], ['Air temperature (F)', AIR_F],
+    ['Assumption: cool roof albedo', M.ALBEDO.coolRoof], ['Assumption: unmapped impervious share', M.UNMAPPED_IMPERVIOUS], ['Assumption: harvest efficiency', M.HARVEST_EFFICIENCY],
+    ['Cool roofs (%)', inputs.roofPct], ['Permeable pavement (%)', inputs.pavePct], ['Added canopy (pts)', inputs.treePts], ['Roofs with cisterns (%)', inputs.harvestPct], ['Cistern size (in)', inputs.cisternIn], ['Design storm (in)', inputs.designStormIn],
+    ['Surface temp existing (F)', heat.baselineSurfF], ['Surface temp scenario (F)', heat.newSurfF], ['Cooling total (F)', heat.totalDeltaF],
+    ['Cooling from roofs (F)', heat.roofCoolingF], ['Cooling from pavement (F)', heat.paveCoolingF], ['Cooling from trees (F)', heat.canopyCoolingF],
+    ['Albedo change', heat.albedoDelta], ['Absorbed flux change (W/m2)', heat.fluxDeltaWm2], ['Peak irradiance (W/m2)', heat.rsUsed],
+    ['Design storm runoff existing (m3)', water.baseRunoffM3], ['Design storm runoff scenario (m3)', water.newRunoffM3], ['Design storm runoff cut (%)', water.runoffReductionPct],
+    ['Annual rainfall (mm)', water.annualRainMm ?? ''], ['Annual runoff existing (m3)', water.annualBaseRunoffM3 ?? ''], ['Annual runoff scenario (m3)', water.annualNewRunoffM3 ?? ''],
+    ['Rain harvested per year (m3)', water.annualCapturedM3 ?? ''], ['Full roof harvest potential (m3/yr)', water.harvestPotentialM3 ?? ''],
+    ...SAVED.map(sc => { const h = heatFor(sc.v), w = waterFor({ ...sc.v, designStormIn:inputs.designStormIn }); return ['Saved: ' + sc.name, `cooling ${h.totalDeltaF} F; storm runoff cut ${w.runoffReductionPct}%`]; })
+  ];
+  download(`thermal-ground-${slug()}.csv`, rows.map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
+}
+function exportJSON(){
+  if (!DATA) return;
+  const { land, ...rest } = DATA;
+  download(`thermal-ground-${slug()}.json`, JSON.stringify({ ...rest, land: land ? { ...land, samples: undefined } : null, scenario: LAST, saved: SAVED, assumptions: { coolRoofAlbedo: M.ALBEDO.coolRoof, unmappedImpervious: M.UNMAPPED_IMPERVIOUS, harvestEfficiency: M.HARVEST_EFFICIENCY } }, null, 2), 'application/json');
+}
+
+/* ---------- offline example ---------- */
+function loadSample(){
+  const lat = 40.8259, lon = -74.1043, classes = ['roof', 'paved', 'water', 'tree', 'grass', 'builtLand', 'unmapped'];
+  const samples = [], mLat = 111320, mLon = 111320 * Math.cos(lat * Math.PI / 180);
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let y = -RADIUS; y <= RADIUS; y += RADIUS / 20) for (let x = -RADIUS; x <= RADIUS; x += RADIUS / 20) {
+    if (x * x + y * y > RADIUS * RADIUS) continue;
+    let c; const road = Math.abs(x % (RADIUS / 5)) < RADIUS / 40 || Math.abs(y % (RADIUS / 4)) < RADIUS / 40;
+    if (road) c = 1; else { const r = rnd(); c = r < 0.33 ? 0 : r < 0.43 ? 1 : r < 0.53 ? 3 : r < 0.6 ? 4 : 6; }
+    if (x > RADIUS * 0.4 && y < -RADIUS * 0.2 && rnd() < 0.85) c = 3;
+    samples.push([lat + y / mLat, lon + x / mLon, c]);
+  }
+  const days = []; let s2 = 3; for (let i = 0; i < 1300; i++) { s2 = (s2 * 48271) % 2147483647; days.push(Math.round(-Math.log(1 - (s2 / 2147483647) * 0.999) * 9 * 10) / 10 + 0.1); }
+  ingest({
+    sample:true, site:{ lat, lon, name:'Example site', sub:'Made-up numbers for demonstration' },
+    climate:{ airTempF:86, satelliteSurfaceTempF:97, humidityPct:64, observationDate:null },
+    climatology:{ months:['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'], tempC:[-1,0,5,11,17,22,25,24,20,14,8,2], tempMaxC:[3,5,10,17,23,28,30,29,25,19,12,6],
+      precipMm:[90,80,110,105,110,105,115,110,100,105,95,100], climateMode:'humid', rsPeak:900, peakSolarKwh:6.3, annualPrecipMm:1225, annualTempC:12.3, warmestC:25 },
+    rainfall:{ years:10, annualMeanMm:1225, wetDaysMm:days, p90StormMm:28, p95StormMm:39, maxDayMm:140, stormDaysPerYear:70, firstYear:2016, lastYear:2025 },
+    land:{ cover:{ roof:0.24, paved:0.27, tree:0.14, grass:0.07, water:0, unmapped:0.28 }, cells:5000, spacing:25, features:0, classes, samples, radiusMeters:RADIUS },
+    errors:{}, climateMode:'humid'
+  });
+}
+
+$('locInput').addEventListener('keydown', e => { if (e.key === 'Enter') runLookup(); });
+$('scenName').addEventListener('keydown', e => { if (e.key === 'Enter') saveScenario(); });
+onAssume();
+
+</script>
+</body>
+</html>
